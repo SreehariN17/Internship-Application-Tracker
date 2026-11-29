@@ -34,6 +34,63 @@ renders rows with `textContent` in the order returned by the API. Null notes
 appear as an em dash. Loading, empty, and failed-request messages are included.
 On small screens, scroll the table horizontally to view all columns.
 
+### Editing and live statistics
+
+Use the **Edit** button on an application row to open the same accessible dialog
+used for adding applications. The dashboard first loads the current application
+with `GET /applications/<id>`, then fills the form. Saving sends only changed
+fields to `PATCH /applications/<id>`. Cancel, Close, or Escape sends no update.
+Failed saves preserve your entries and show the backend error. Save is disabled
+while a request is in progress. Closing returns keyboard focus to the triggering
+button; after a successful edit and table refresh, focus returns to its new Edit
+button.
+
+The summary cards use `GET /statistics` to show Total Applications, Assessments,
+Interviews, and Offers. Interviews counts applications in **Interview** status,
+not scheduled interview records. The six-status breakdown shows counts and
+proportions using native accessible meters, with the same colors as status badges.
+Statistics load independently from the application list and refresh after each
+successful add or edit. Empty databases display zero counts; request failures
+show a message instead of fabricated or stale totals.
+
+Editing also loads the original job posting URL, application portal URL, and all
+labeled email links. Use the same optional resources section to update or clear
+URLs and add, edit, or remove email rows. Unchanged fields are omitted from PATCH,
+including unchanged resources. When email rows change, the complete updated
+`email_links` array is sent, because the API replaces that collection atomically.
+Removing every email row sends `[]`. Saving without changes simply closes the
+dialog without a write. Cancel, Close, and Escape never save changes.
+
+Manual testing:
+
+1. Start Flask and open `http://127.0.0.1:5000/`. Confirm live cards and all six
+   status labels; an empty database should display zeros.
+2. Add an application, then verify the list, total, and corresponding status count
+   refresh without reloading the page.
+3. Select Edit. Verify the latest company, position, status, date, and notes appear.
+   Change the status and save; verify both the row and status counts update.
+   Verify the posting/portal URLs and all email rows are prefilled. Edit only notes,
+   save, and confirm every resource remains intact.
+4. Open Edit again. Change fields and Cancel, Close, or press Escape. Reopen to
+   confirm no change was saved. Check Tab/Shift+Tab and returned keyboard focus.
+5. Go offline in browser developer tools after opening Edit. Attempt a save:
+   the dialog should remain open with your entries and an error. Restore connectivity.
+6. Test at desktop and narrow mobile widths. Check table scrolling, compact Edit
+   buttons, stacked cards, and accessible status labels and meters.
+7. Edit both URLs, clear one URL, rename an email, remove an email, and add another.
+   Save and reopen to confirm the values. Remove all emails and save; confirm the
+   Important Emails panel disappears. A partial email row should block saving.
+8. Go offline after editing resources and attempt a save. Verify every resource
+   input remains. Restore connectivity and retry. Use browser network throttling
+   to confirm repeated Save clicks produce only one PATCH.
+9. With no applications, confirm zero statistics and no invalid meter values.
+   Simulate a failed `/statistics` request: the table should remain available and
+   statistics should display an error rather than fabricated or stale totals.
+
+Automated tests use temporary databases. If Node.js is already available, optional
+JavaScript logic checks can be run with `node tests/test_dashboard_ui.js`; these
+use a DOM stand-in and do not replace manual browser accessibility/layout checks.
+
 ```sh
 curl -i http://127.0.0.1:5000/health
 ```
@@ -136,8 +193,8 @@ Manual form submissions create real application records in your configured datab
 - Test desktop and narrow mobile widths (for example, 375px): table scrolling,
   full-width Add button, stacked form fields, scrollable dialog, and visible actions.
 - Verify existing loading/empty/error states and that status remains understandable
-  without relying on color. No interview, statistics, edit/delete, or filter controls
-  should appear.
+  without relying on color. Statistics and Edit are available; interview management,
+  deletion, search, and filter controls are not included.
 
 ## Two-week scope
 
@@ -331,7 +388,7 @@ Returns HTTP 200:
 Every status is included even when its count is zero. Legacy stored statuses
 are combined with their current labels (for example, `interviewing` counts as
 `Interview`). An empty database returns a total of zero and zero for every
-status. The dashboard does not display statistics yet.
+status. The dashboard displays these values in its summary cards and breakdown.
 
 Unexpected database failures in interview or statistics requests return HTTP 500
 with `{"error":"Database operation failed."}`.
@@ -466,5 +523,5 @@ can see saved resources. Keep it local and do not share databases or backups.
   using keyboard Enter/Space and open labeled links; check the email count.
 - Check links/labels such as `<b>Invitation</b>` render as plain text. Unsafe
   schemes such as `javascript:` must not save or become clickable.
-- Check narrow mobile layouts and horizontal table scrolling. No interview,
-  statistics, search, filter, edit, or delete UI is included.
+- Check narrow mobile layouts and horizontal table scrolling. Statistics and Edit
+  are available; interview management, search, filter, and delete UI are not included.

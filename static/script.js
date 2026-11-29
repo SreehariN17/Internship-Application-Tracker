@@ -2,6 +2,8 @@
 
 const panel = document.getElementById("applications-panel");
 const tableBody = document.getElementById("applications-body");
+let applicationsRequest = 0;
+let statisticsRequest = 0;
 const statusClasses = {
   Applied: "status-applied",
   Assessment: "status-assessment",
@@ -120,8 +122,24 @@ function createApplicationRow(application) {
     createCell(application.applied_date, "date-cell"),
     createCell(application.notes, "notes-cell"),
     createResourcesCell(application),
+    createEditCell(application),
   );
   return row;
+}
+
+function createEditCell(application) {
+  const cell = document.createElement("td");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "button button-secondary edit-application";
+  button.textContent = "Edit";
+  button.dataset.applicationId = application.id;
+  button.setAttribute("aria-label", "Edit application for " + application.company_name);
+  button.setAttribute("aria-haspopup", "dialog");
+  button.setAttribute("aria-controls", "application-dialog");
+  button.addEventListener("click", () => openEditDialog(application.id, button));
+  cell.append(button);
+  return cell;
 }
 
 function renderApplications(applications) {
@@ -134,6 +152,7 @@ function renderApplications(applications) {
 }
 
 async function loadApplications() {
+  const requestNumber = ++applicationsRequest;
   showState("loading");
   try {
     const response = await fetch("/applications", { headers: { Accept: "application/json" } });
@@ -141,11 +160,13 @@ async function loadApplications() {
       throw new Error("Application request failed.");
     }
     const data = await response.json();
+    if (requestNumber !== applicationsRequest) return;
     if (!Array.isArray(data.applications)) {
       throw new Error("Unexpected application response.");
     }
     renderApplications(data.applications);
   } catch (error) {
+    if (requestNumber !== applicationsRequest) return;
     showState("error", "We couldn’t load your applications. Please refresh the page to try again.");
   }
 }
@@ -159,6 +180,67 @@ const closeButton = document.getElementById("close-dialog");
 const formError = document.getElementById("form-error");
 const notification = document.getElementById("success-notification");
 let submitting = false;
+let editingId = null;
+let originalValues = null;
+let returnFocus = addButton;
+let dialogRequest = 0;
+
+async function openEditDialog(applicationId, trigger) {
+  openApplicationDialog();
+  returnFocus = trigger;
+  editingId = applicationId;
+  document.getElementById("dialog-title").textContent = "Edit Application";
+  document.getElementById("dialog-description").textContent = "Loading current application details…";
+  document.getElementById("close-dialog").setAttribute("aria-label", "Close edit application dialog");
+  document.getElementById("form-fields").disabled = true;
+  submitButton.disabled = true;
+  form.setAttribute("aria-busy", "true");
+  closeButton.focus();
+  const requestNumber = ++dialogRequest;
+  try {
+    const response = await fetch("/applications/" + applicationId, { headers: { Accept: "application/json" } });
+    const result = await response.json();
+    if (requestNumber !== dialogRequest || !dialog.open) return;
+    if (!response.ok) throw new Error(result.error || "Couldn’t load this application.");
+    const application = result.application;
+    if (!application || !Array.isArray(application.email_links)) {
+      throw new Error("Incomplete application response.");
+    }
+    for (const [id, field] of [["company-name", "company_name"], ["position", "position"],
+                               ["status", "status"], ["applied-date", "applied_date"], ["notes", "notes"],
+                               ["job-posting-url", "job_posting_url"], ["application-portal-url", "application_portal_url"]]) {
+      document.getElementById(id).value = application[field] ?? "";
+    }
+    for (const link of application.email_links) addEmailRow(link, false);
+    // FormData omits disabled controls: enable before collecting the snapshot.
+    document.getElementById("form-fields").disabled = false;
+    originalValues = { ...collectApplicationFields(), ...collectResourceFields() };
+    resourceFields.open = Boolean(application.job_posting_url || application.application_portal_url || application.email_links.length);
+    submitButton.disabled = false;
+    document.getElementById("dialog-description").textContent = "Update your application. Fields marked * are required.";
+    document.getElementById("company-name").focus();
+  } catch (error) {
+    if (requestNumber !== dialogRequest || !dialog.open) return;
+    document.getElementById("form-fields").disabled = true;
+    submitButton.disabled = true;
+    document.getElementById("dialog-description").textContent = "Application details could not be loaded.";
+    showFormError("Couldn’t load this application. Close the dialog and try again.");
+  } finally {
+    if (requestNumber === dialogRequest) form.setAttribute("aria-busy", "false");
+  }
+}
+
+function collectApplicationFields() {
+  const values = new FormData(form);
+  return {
+    company_name: values.get("company_name").trim(),
+    position: values.get("position").trim(),
+    status: values.get("status"),
+    applied_date: values.get("applied_date"),
+    notes: values.get("notes").trim() || null,
+  };
+}
+
 const emailRows = document.getElementById("email-link-rows");
 const addEmailButton = document.getElementById("add-email-link");
 const resourceFields = document.getElementById("resource-fields");
@@ -170,7 +252,7 @@ function resetResourceFields() {
   resourceFields.open = false;
 }
 
-function addEmailRow() {
+function addEmailRow(link = null, focus = true) {
   if (emailRows.children.length >= 20 || submitting) return;
   emailSequence += 1;
   const row = document.createElement("div");
@@ -188,6 +270,7 @@ function addEmailRow() {
     input.type = name === "url" ? "url" : "text";
     input.maxLength = maxLength;
     input.placeholder = placeholder;
+    input.value = link?.[name] ?? "";
     label.htmlFor = input.id;
     label.textContent = title;
     field.append(label, input);
@@ -205,7 +288,7 @@ function addEmailRow() {
   row.append(remove);
   emailRows.append(row);
   addEmailButton.disabled = emailRows.children.length >= 20;
-  row.querySelector("input").focus();
+  if (focus) row.querySelector("input").focus();
 }
 
 function collectResourceFields() {
@@ -236,6 +319,14 @@ function todayLocalDate() {
 }
 
 function openApplicationDialog() {
+  dialogRequest += 1;
+  editingId = null;
+  originalValues = null;
+  returnFocus = addButton;
+  setSubmitting(false);
+  document.getElementById("dialog-title").textContent = "Add an application";
+  document.getElementById("dialog-description").textContent = "Keep your next opportunity on the radar. Fields marked * are required.";
+  closeButton.setAttribute("aria-label", "Close add application dialog");
   form.reset();
   resetResourceFields();
   formError.hidden = true;
@@ -270,14 +361,8 @@ function showFormError(message) {
 async function submitApplication(event) {
   event.preventDefault();
   if (submitting || !form.reportValidity()) return;
-  const values = new FormData(form);
-  const data = {
-    company_name: values.get("company_name").trim(),
-    position: values.get("position").trim(),
-    status: values.get("status"),
-    applied_date: values.get("applied_date"),
-    notes: values.get("notes").trim() || null,
-  };
+  if (editingId !== null && originalValues === null) return;
+  const data = collectApplicationFields();
   if (!data.company_name || !data.position) {
     showFormError("Company name and position cannot be blank.");
     return;
@@ -299,12 +384,21 @@ async function submitApplication(event) {
     return;
   }
   formError.hidden = true;
+  const isEditing = editingId !== null;
+  const savedId = editingId;
+  const changes = isEditing ? Object.fromEntries(
+    Object.entries(data).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(originalValues[field]))
+  ) : data;
+  if (isEditing && !Object.keys(changes).length) {
+    dialog.close();
+    return;
+  }
   setSubmitting(true);
   try {
-    const response = await fetch("/applications", {
-      method: "POST",
+    const response = await fetch(isEditing ? "/applications/" + editingId : "/applications", {
+      method: isEditing ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(data),
+      body: JSON.stringify(changes),
     });
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
@@ -322,12 +416,16 @@ async function submitApplication(event) {
   dialog.close();
   form.reset();
   resetResourceFields();
-  notification.textContent = "Application added successfully.";
+  notification.textContent = isEditing ? "Application updated successfully." : "Application added successfully.";
   notification.hidden = false;
-  await loadApplications();
+  await Promise.all([loadApplications(), loadStatistics()]);
+  // The table refresh replaces its Edit buttons; restore focus to the new one.
+  if (isEditing && !dialog.open) {
+    document.querySelector('[data-application-id="' + savedId + '"]')?.focus();
+  }
 }
 
-addEmailButton.addEventListener("click", addEmailRow);
+addEmailButton.addEventListener("click", () => addEmailRow());
 // Reveal invalid optional inputs even when their details section is collapsed.
 resourceFields.addEventListener("invalid", () => { resourceFields.open = true; }, true);
 addButton.addEventListener("click", openApplicationDialog);
@@ -337,7 +435,55 @@ dialog.addEventListener("cancel", event => {
   // Keep the in-progress request visible and prevent accidental resubmission.
   if (submitting) event.preventDefault();
 });
-dialog.addEventListener("close", () => addButton.focus());
+dialog.addEventListener("close", () => {
+  dialogRequest += 1;
+  if (returnFocus.isConnected) returnFocus.focus();
+  else addButton.focus();
+});
 form.addEventListener("submit", submitApplication);
 
+async function loadStatistics() {
+  const requestNumber = ++statisticsRequest;
+  const statisticsPanel = document.getElementById("statistics-panel");
+  const message = document.getElementById("statistics-message");
+  const content = document.getElementById("statistics-content");
+  statisticsPanel.setAttribute("aria-busy", "true");
+  message.hidden = false;
+  message.textContent = "Loading application statistics…";
+  content.hidden = true;
+  try {
+    const response = await fetch("/statistics", { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("Statistics request failed.");
+    const data = await response.json();
+    if (requestNumber !== statisticsRequest) return;
+    const statuses = Object.keys(statusClasses);
+    if (!Number.isSafeInteger(data.total_applications) || data.total_applications < 0 ||
+        !data.by_status || !statuses.every(status => Number.isSafeInteger(data.by_status[status]) && data.by_status[status] >= 0) ||
+        statuses.reduce((sum, status) => sum + data.by_status[status], 0) !== data.total_applications) {
+      throw new Error("Invalid statistics response.");
+    }
+    document.getElementById("stat-total").textContent = data.total_applications;
+    for (const status of ["Assessment", "Interview", "Offer"]) {
+      document.getElementById("stat-" + status.toLowerCase()).textContent = data.by_status[status];
+    }
+    for (const status of statuses) {
+      const count = data.by_status[status];
+      const percentage = data.total_applications ? Math.round(count / data.total_applications * 100) : 0;
+      document.getElementById("count-" + status.toLowerCase()).textContent = count + " · " + percentage + "%";
+      const meter = document.getElementById("meter-" + status.toLowerCase());
+      meter.max = data.total_applications || 1;
+      meter.value = count;
+      meter.setAttribute("aria-valuetext", count + " of " + data.total_applications + " applications (" + percentage + "%)");
+    }
+    content.hidden = false;
+    message.textContent = data.total_applications ? "Application statistics updated." : "No applications yet. Your statistics will update as you add applications.";
+  } catch (error) {
+    if (requestNumber !== statisticsRequest) return;
+    message.textContent = "We couldn’t load statistics. Refresh the page to try again. Your applications are available separately below.";
+  } finally {
+    if (requestNumber === statisticsRequest) statisticsPanel.setAttribute("aria-busy", "false");
+  }
+}
+
 loadApplications();
+loadStatistics();
