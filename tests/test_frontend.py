@@ -16,14 +16,25 @@ class DashboardParser(HTMLParser):
         self.elements = {}
         self.ids = []
         self.options = []
+        self.select_options = {}
+        self.current_select = None
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
         if "id" in attributes:
             self.ids.append(attributes["id"])
             self.elements[attributes["id"]] = (tag, attributes)
-        if tag == "option":
-            self.options.append(attributes)
+        if tag == "select":
+            self.current_select = attributes.get("id")
+            self.select_options[self.current_select] = []
+        if tag == "option" and self.current_select is not None:
+            self.select_options[self.current_select].append(attributes)
+            if self.current_select == "status":
+                self.options.append(attributes)
+
+    def handle_endtag(self, tag):
+        if tag == "select":
+            self.current_select = None
 
 
 class FrontendTests(unittest.TestCase):
@@ -96,6 +107,16 @@ class FrontendTests(unittest.TestCase):
         html = self.client.get("/").get_data(as_text=True)
         self.assertIn('href="/static/style.css"', html)
         self.assertIn('src="/static/script.js"', html)
+
+    def test_search_and_filter_controls(self):
+        parser = self.parse_dashboard()
+        self.assertEqual(parser.elements['application-search'][1]['placeholder'], 'Search company or position...')
+        self.assertEqual(parser.elements['application-search'][1]['type'], 'search')
+        self.assertEqual([option['value'] for option in parser.select_options['status-filter']],
+                         ['', 'Applied', 'Assessment', 'Interview', 'Offer', 'Rejected', 'Withdrawn'])
+        self.assertEqual(parser.elements['clear-filters'][1]['type'], 'button')
+        self.assertIn('results-count', parser.elements)
+        self.assertIn('no-matches-state', parser.elements)
 
     def test_statistics_cards_and_breakdown(self):
         elements = self.parse_dashboard().elements

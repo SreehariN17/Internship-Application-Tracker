@@ -4,6 +4,11 @@ const panel = document.getElementById("applications-panel");
 const tableBody = document.getElementById("applications-body");
 let applicationsRequest = 0;
 let statisticsRequest = 0;
+const searchInput = document.getElementById("application-search");
+const statusFilter = document.getElementById("status-filter");
+let retrievedApplications = [];
+let totalApplications = 0;
+let applicationsState = "loading";
 const statusClasses = {
   Applied: "status-applied",
   Assessment: "status-assessment",
@@ -14,9 +19,12 @@ const statusClasses = {
 };
 
 function showState(state, message = "") {
+  applicationsState = state;
   document.getElementById("loading-state").hidden = state !== "loading";
   document.getElementById("empty-state").hidden = state !== "empty";
   document.getElementById("error-state").hidden = state !== "error";
+  document.getElementById("no-matches-state").hidden = state !== "no-matches";
+  document.getElementById("results-count").hidden = !["ready", "empty", "no-matches"].includes(state);
   document.getElementById("table-container").hidden = state !== "ready";
   document.getElementById("error-state").textContent = message;
   panel.setAttribute("aria-busy", String(state === "loading"));
@@ -148,23 +156,43 @@ function renderApplications(applications) {
   for (const application of applications) {
     tableBody.append(createApplicationRow(application));
   }
-  showState(applications.length ? "ready" : "empty");
+  document.getElementById("results-count").textContent = "Showing " + applications.length + " of " + totalApplications + " applications";
+  showState(applications.length ? "ready" : totalApplications ? "no-matches" : "empty");
+}
+
+function applySearch() {
+  // Typing during a request must not replace its loading/error state with old data.
+  if (["loading", "error"].includes(applicationsState)) return;
+  const term = searchInput.value.trim().toLowerCase();
+  const matches = retrievedApplications.filter(application =>
+    application.company_name.toLowerCase().includes(term) || application.position.toLowerCase().includes(term)
+  );
+  renderApplications(matches);
+}
+
+async function fetchApplications(url) {
+  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error("Application request failed.");
+  const data = await response.json();
+  if (!Array.isArray(data.applications)) throw new Error("Unexpected application response.");
+  return data.applications;
 }
 
 async function loadApplications() {
   const requestNumber = ++applicationsRequest;
+  const status = statusFilter.value;
   showState("loading");
   try {
-    const response = await fetch("/applications", { headers: { Accept: "application/json" } });
-    if (!response.ok) {
-      throw new Error("Application request failed.");
-    }
-    const data = await response.json();
+    // The unfiltered read keeps Y accurate even when the status result is empty.
+    const [all, filtered] = await Promise.all([
+      fetchApplications("/applications"),
+      status ? fetchApplications("/applications?status=" + encodeURIComponent(status)) : Promise.resolve(null),
+    ]);
     if (requestNumber !== applicationsRequest) return;
-    if (!Array.isArray(data.applications)) {
-      throw new Error("Unexpected application response.");
-    }
-    renderApplications(data.applications);
+    totalApplications = all.length;
+    retrievedApplications = filtered ?? all;
+    applicationsState = "ready";
+    applySearch();
   } catch (error) {
     if (requestNumber !== applicationsRequest) return;
     showState("error", "We couldn’t load your applications. Please refresh the page to try again.");
@@ -441,6 +469,13 @@ dialog.addEventListener("close", () => {
   else addButton.focus();
 });
 form.addEventListener("submit", submitApplication);
+searchInput.addEventListener("input", applySearch);
+statusFilter.addEventListener("change", loadApplications);
+document.getElementById("clear-filters").addEventListener("click", () => {
+  searchInput.value = "";
+  statusFilter.value = "";
+  loadApplications();
+});
 
 async function loadStatistics() {
   const requestNumber = ++statisticsRequest;

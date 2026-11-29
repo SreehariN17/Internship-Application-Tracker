@@ -34,6 +34,44 @@ renders rows with `textContent` in the order returned by the API. Null notes
 appear as an em dash. Loading, empty, and failed-request messages are included.
 On small screens, scroll the table horizontally to view all columns.
 
+### Searching and filtering applications
+
+Use **Search applications** above the table to find part of a company name or
+position title. Results update as you type, ignore capitalization, and ignore
+leading/trailing spaces. Text search runs locally on the retrieved records;
+it does not send search text to the server.
+
+Choose **Application status** to narrow the list using the existing
+`GET /applications?status=...` API. All Statuses is the default; all six statuses
+are available. Search and status combine: a row must match both. Matching rows
+keep the newest-first order supplied by the API.
+
+**Clear Filters** resets both controls. **Showing X of Y applications** reports
+the displayed count against the total before either filter. A separate unfiltered
+application read supplies that total when a status is selected. Empty databases,
+no matching results, loading, and failed requests have distinct messages.
+
+Adding or editing preserves both controls and refreshes the filtered results.
+An edited application may disappear from view if it no longer matches; clear
+filters to find it again. Older API responses cannot overwrite newer selections.
+Statistics always reflect all applications and never change merely because a
+search term or status filter changes. Filters last for the current page session;
+reloading the page resets them.
+
+Manual checks:
+
+1. Type a partial company name or position with mixed case and surrounding spaces.
+   Verify matching rows and their ordering, with no search submission required.
+2. Select each status, then combine a status with a search term. Check the count
+   and verify that statistics still show the same global totals.
+3. Search for an unmatched term, then use Clear Filters. Check that both controls
+   reset and the full list returns. An empty database should show the empty state.
+4. Add or edit with filters active. Verify both controls remain selected and the
+   updated record appears only if it still matches.
+5. Use browser network throttling and change statuses rapidly. The last selection
+   must win. Simulate a failed application request; the error must not appear as
+   an empty database or no-match result. Check narrow/mobile widths and labels.
+
 ### Editing and live statistics
 
 Use the **Edit** button on an application row to open the same accessible dialog
@@ -193,8 +231,8 @@ Manual form submissions create real application records in your configured datab
 - Test desktop and narrow mobile widths (for example, 375px): table scrolling,
   full-width Add button, stacked form fields, scrollable dialog, and visible actions.
 - Verify existing loading/empty/error states and that status remains understandable
-  without relying on color. Statistics and Edit are available; interview management,
-  deletion, search, and filter controls are not included.
+  without relying on color. Statistics, Edit, search, and filtering are available;
+  deletion and interview management are not included.
 
 ## Two-week scope
 
@@ -523,5 +561,5 @@ can see saved resources. Keep it local and do not share databases or backups.
   using keyboard Enter/Space and open labeled links; check the email count.
 - Check links/labels such as `<b>Invitation</b>` render as plain text. Unsafe
   schemes such as `javascript:` must not save or become clickable.
-- Check narrow mobile layouts and horizontal table scrolling. Statistics and Edit
-  are available; interview management, search, filter, and delete UI are not included.
+- Check narrow mobile layouts and horizontal table scrolling. Statistics, Edit,
+  search, and filtering are available; interview management and delete UI are not included.

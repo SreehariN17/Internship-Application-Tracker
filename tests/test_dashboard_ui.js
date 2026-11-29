@@ -59,6 +59,7 @@ async function setup() {
     job_posting_url: 'https://example.com/job', application_portal_url: 'https://example.com/portal',
     email_links: [{ label: 'Invitation', url: 'https://example.com/email/1' }, { label: 'Recruiter', url: 'https://example.com/email/2' }] };
   let currentStatistics = statistics({ Applied: 1 });
+  let records = [application];
   let failure = null;
   const calls = [];
   const context = vm.createContext({ document, Date, Error, TypeError, URL,
@@ -74,14 +75,17 @@ async function setup() {
       calls.push({ url, ...options });
       if (failure) return failure(url, options);
       if (options.method === 'PATCH') Object.assign(application, JSON.parse(options.body));
-      const body = url === '/statistics' ? currentStatistics : url === '/applications/7' ? { application } : { applications: [application] };
+      const requested = new URL(url, 'http://localhost');
+      const status = requested.searchParams.get('status');
+      const body = url === '/statistics' ? currentStatistics : url === '/applications/7' ? { application }
+        : { applications: status ? records.filter(record => record.status === status) : records };
       return { ok: true, json: async () => body };
     },
   });
   const run = code => vm.runInContext(code, context);
   run(fs.readFileSync('static/script.js', 'utf8'));
   await new Promise(resolve => setImmediate(resolve));
-  return { run, elements, calls, document, application, setStatistics(value) { currentStatistics = value; }, setFailure(value) { failure = value; } };
+  return { run, elements, calls, document, application, setApplications(value) { records = value; }, setStatistics(value) { currentStatistics = value; }, setFailure(value) { failure = value; } };
 }
 
 async function main() {
@@ -231,6 +235,108 @@ async function main() {
   assert.equal(canceledLoad.elements.get('application-dialog').open, false);
   assert.equal(canceledLoad.elements.get('email-link-rows').children.length, 0);
   assert.equal(canceledLoad.calls.some(call => call.method === 'PATCH'), false);
+  await testSearchAndFilters();
   console.log('Dashboard JavaScript behavior checks passed (DOM stand-in; no browser interaction).');
+}
+
+async function testSearchAndFilters() {
+  const ui = await setup();
+  const records = statuses.map((status, index) => ({
+    ...ui.application, id: 20 - index, status,
+    company_name: index < 2 ? 'Acme Labs' : 'Example ' + index,
+    position: index % 2 ? 'Design Intern' : 'Backend Engineer',
+  }));
+  ui.setApplications(records);
+  ui.setStatistics(statistics(Object.fromEntries(statuses.map(status => [status, 1]))));
+  await ui.run('loadApplications()');
+  await ui.run('loadStatistics()');
+  const visibleIds = () => ui.elements.get('applications-body').children.map(row => row.children.at(-1).children[0].dataset.applicationId);
+  assert.deepEqual(visibleIds(), records.map(record => record.id));
+  assert.equal(ui.elements.get('results-count').textContent, 'Showing 6 of 6 applications');
+  const beforeTyping = ui.calls.length;
+  ui.elements.get('application-search').value = '  aCmE  ';
+  ui.elements.get('application-search').listeners.input();
+  assert.deepEqual(visibleIds(), [20, 19]);
+  assert.equal(ui.calls.length, beforeTyping); // Text search is frontend-only.
+  ui.elements.get('application-search').value = 'END eng';
+  ui.elements.get('application-search').listeners.input();
+  assert.deepEqual(visibleIds(), [20, 18, 16]);
+  ui.elements.get('application-search').value = '';
+  const globalReads = ui.calls.filter(call => call.url === '/statistics').length;
+  for (const status of statuses) {
+    ui.elements.get('status-filter').value = status;
+    await ui.elements.get('status-filter').listeners.change();
+    assert.deepEqual(visibleIds(), [records.find(record => record.status === status).id]);
+    assert.ok(ui.calls.some(call => call.url === '/applications?status=' + status));
+    assert.equal(ui.elements.get('results-count').textContent, 'Showing 1 of 6 applications');
+    assert.equal(ui.elements.get('stat-total').textContent, 6);
+  }
+  assert.equal(ui.calls.filter(call => call.url === '/statistics').length, globalReads);
+  ui.elements.get('status-filter').value = 'Assessment';
+  ui.elements.get('application-search').value = 'acme';
+  await ui.run('loadApplications()');
+  assert.deepEqual(visibleIds(), [19]);
+  ui.elements.get('application-search').value = 'no such job';
+  ui.elements.get('application-search').listeners.input();
+  assert.equal(ui.elements.get('no-matches-state').hidden, false);
+  assert.equal(ui.elements.get('empty-state').hidden, true);
+  assert.equal(ui.elements.get('results-count').textContent, 'Showing 0 of 6 applications');
+  ui.elements.get('clear-filters').listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ui.elements.get('application-search').value, '');
+  assert.equal(ui.elements.get('status-filter').value, '');
+  assert.deepEqual(visibleIds(), records.map(record => record.id));
+  ui.setApplications([]);
+  await ui.run('loadApplications()');
+  assert.equal(ui.elements.get('empty-state').hidden, false);
+  assert.equal(ui.elements.get('no-matches-state').hidden, true);
+  assert.equal(ui.elements.get('results-count').textContent, 'Showing 0 of 0 applications');
+
+  const saved = await setup();
+  saved.elements.get('status-filter').value = 'Applied';
+  saved.elements.get('application-search').value = ' exAMPle ';
+  await saved.run('loadApplications()');
+  await saved.run('openEditDialog(7, addButton)');
+  saved.elements.get('position').value = 'Edited role';
+  await saved.run('submitApplication({preventDefault(){}})');
+  assert.equal(saved.elements.get('status-filter').value, 'Applied');
+  assert.equal(saved.elements.get('application-search').value, ' exAMPle ');
+  assert.equal(saved.elements.get('results-count').textContent, 'Showing 1 of 1 applications');
+  await saved.run('openEditDialog(7, addButton)');
+  saved.elements.get('status').value = 'Offer';
+  await saved.run('submitApplication({preventDefault(){}})');
+  assert.equal(saved.elements.get('status-filter').value, 'Applied');
+  assert.equal(saved.elements.get('results-count').textContent, 'Showing 0 of 1 applications');
+  assert.equal(saved.elements.get('no-matches-state').hidden, false);
+  saved.run('openApplicationDialog()');
+  saved.elements.get('company-name').value = 'Created';
+  saved.elements.get('position').value = 'Intern';
+  await saved.run('submitApplication({preventDefault(){}})');
+  assert.equal(saved.elements.get('status-filter').value, 'Applied');
+  assert.equal(saved.elements.get('application-search').value, ' exAMPle ');
+  assert.equal(saved.calls.at(-1).url, '/statistics');
+
+  // Old responses (including failures) cannot replace the latest selected status.
+  const race = await setup();
+  let finishOld;
+  race.setFailure(async url => {
+    if (url.endsWith('status=Applied')) return new Promise(resolve => { finishOld = resolve; });
+    return {ok: true, json: async () => ({applications: url.includes('?') ? [records[3]] : records})};
+  });
+  race.elements.get('status-filter').value = 'Applied';
+  const pending = race.run('loadApplications()');
+  assert.equal(race.elements.get('loading-state').hidden, false);
+  race.elements.get('application-search').listeners.input();
+  assert.equal(race.elements.get('loading-state').hidden, false);
+  race.elements.get('status-filter').value = 'Offer';
+  await race.run('loadApplications()');
+  finishOld({ok: true, json: async () => ({applications: [records[0]]})});
+  await pending;
+  assert.equal(race.elements.get('applications-body').children[0].children.at(-1).children[0].dataset.applicationId, records[3].id);
+  race.setFailure(async () => ({ok: false}));
+  await race.run('loadApplications()');
+  race.elements.get('application-search').listeners.input();
+  assert.equal(race.elements.get('error-state').hidden, false);
+  assert.equal(race.elements.get('results-count').hidden, true);
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

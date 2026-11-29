@@ -15,6 +15,25 @@ class DashboardManagementTests(unittest.TestCase):
         init_db(path)
         self.client = create_app({'TESTING': True, 'DATABASE': str(path)}).test_client()
 
+    def test_filtered_resource_list_does_not_change_global_statistics(self):
+        for status in ('Applied', 'Offer'):
+            response = self.client.post('/applications', json={
+                'company_name': status + ' Company', 'position': 'Intern', 'status': status,
+                'applied_date': '2026-11-29',
+                'email_links': [{'label': 'Message', 'url': 'https://example.com/email'}],
+            })
+            self.assertEqual(response.status_code, 201)
+        before = self.client.get('/statistics').json
+        response = self.client.get('/applications?status=Offer')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json['applications']), 1)
+        self.assertEqual(response.json['applications'][0]['email_links'][0]['label'], 'Message')
+        self.assertEqual(len(self.client.get('/applications').json['applications']), 2)
+        self.assertEqual(self.client.get('/statistics').json, before)
+        self.assertEqual(before['total_applications'], 2)
+        self.assertEqual(before['by_status']['Applied'], 1)
+        self.assertEqual(before['by_status']['Offer'], 1)
+
     def test_statistics_follow_create_and_edit_without_changing_interviews(self):
         initial = self.client.get('/statistics').json
         self.assertEqual(initial['total_applications'], 0)
