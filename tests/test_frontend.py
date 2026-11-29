@@ -14,11 +14,13 @@ class DashboardParser(HTMLParser):
     def __init__(self):
         super().__init__()
         self.elements = {}
+        self.ids = []
         self.options = []
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
         if "id" in attributes:
+            self.ids.append(attributes["id"])
             self.elements[attributes["id"]] = (tag, attributes)
         if tag == "option":
             self.options.append(attributes)
@@ -76,6 +78,20 @@ class FrontendTests(unittest.TestCase):
                          ["Applied", "Assessment", "Interview", "Offer", "Rejected", "Withdrawn"])
         self.assertEqual([option["value"] for option in options if "selected" in option], ["Applied"])
 
+    def test_optional_resources_section(self):
+        elements = self.parse_dashboard().elements
+        self.assertEqual(elements["resource-fields"][0], "details")
+        self.assertNotIn("open", elements["resource-fields"][1])
+        for field_id in ("job-posting-url", "application-portal-url"):
+            self.assertEqual(elements[field_id][1]["type"], "url")
+            self.assertEqual(elements[field_id][1]["maxlength"], "2048")
+            self.assertNotIn("required", elements[field_id][1])
+        self.assertEqual(elements["add-email-link"][1]["type"], "button")
+        self.assertIn("email-link-rows", elements)
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertIn("Application Resources (Optional)", html)
+        self.assertIn('<th scope="col">Resources</th>', html)
+
     def test_dashboard_links_static_assets(self):
         html = self.client.get("/").get_data(as_text=True)
         self.assertIn('href="/static/style.css"', html)
@@ -91,6 +107,16 @@ class FrontendTests(unittest.TestCase):
             self.assertEqual(elements["meter-" + status][0], "meter")
         html = self.client.get("/").get_data(as_text=True)
         self.assertIn("not scheduled interviews", html)
+
+    def test_integrated_dashboard_has_unique_ids_and_both_table_columns(self):
+        parser = self.parse_dashboard()
+        self.assertEqual(len(parser.ids), len(set(parser.ids)))
+        html = self.client.get("/").get_data(as_text=True)
+        for heading in ('Resources', 'Actions'):
+            self.assertIn(f'<th scope="col">{heading}</th>', html)
+        for element_id in ('application-dialog', 'application-form', 'resource-fields',
+                           'job-posting-url', 'application-portal-url', 'email-link-rows'):
+            self.assertEqual(parser.ids.count(element_id), 1)
 
     def test_stylesheet_accessible(self):
         response = self.client.get("/static/style.css")
