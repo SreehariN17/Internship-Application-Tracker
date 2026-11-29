@@ -27,6 +27,31 @@
 
     <p id="success-notification" class="notification" role="status" aria-live="polite" hidden></p>
 
+    <section id="statistics-panel" class="statistics-panel" aria-labelledby="statistics-heading" aria-busy="true">
+      <h2 id="statistics-heading" class="visually-hidden">Application statistics</h2>
+      <p id="statistics-message" role="status">Loading application statistics…</p>
+      <div id="statistics-content" hidden>
+        <div class="summary-grid">
+          <div class="summary-card"><span>Total Applications</span><strong id="stat-total">—</strong><small>Your complete application journey</small></div>
+          <div class="summary-card"><span>Assessments</span><strong id="stat-assessment">—</strong><small>Applications in Assessment status</small></div>
+          <div class="summary-card"><span>Interviews</span><strong id="stat-interview">—</strong><small>Applications in Interview status, not scheduled interviews</small></div>
+          <div class="summary-card"><span>Offers</span><strong id="stat-offer">—</strong><small>Applications in Offer status</small></div>
+        </div>
+        <div class="breakdown-card">
+          <h2>Application status breakdown</h2>
+          <p class="sort-label">All applications, across every stage</p>
+          <div class="breakdown-grid">
+            {% for status in ['Applied', 'Assessment', 'Interview', 'Offer', 'Rejected', 'Withdrawn'] %}
+            <div class="breakdown-item">
+              <div class="breakdown-label"><span class="status-badge status-{{ status|lower }}">{{ status }}</span><span id="count-{{ status|lower }}">—</span></div>
+              <meter id="meter-{{ status|lower }}" min="0" max="1" value="0" aria-label="{{ status }} share of all applications"></meter>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="applications-card" aria-labelledby="applications-heading" aria-busy="true" id="applications-panel">
       <div class="card-heading">
         <div>
@@ -59,6 +84,7 @@
               <th scope="col">Status</th>
               <th scope="col">Applied Date</th>
               <th scope="col">Notes</th>
+              <th scope="col">Actions</th>
             </tr>
           </thead>
           <tbody id="applications-body"></tbody>

@@ -81,6 +81,17 @@ class FrontendTests(unittest.TestCase):
         self.assertIn('href="/static/style.css"', html)
         self.assertIn('src="/static/script.js"', html)
 
+    def test_statistics_cards_and_breakdown(self):
+        elements = self.parse_dashboard().elements
+        for element_id in ("statistics-panel", "statistics-message", "statistics-content",
+                           "stat-total", "stat-assessment", "stat-interview", "stat-offer"):
+            self.assertIn(element_id, elements)
+        for status in ("applied", "assessment", "interview", "offer", "rejected", "withdrawn"):
+            self.assertIn("count-" + status, elements)
+            self.assertEqual(elements["meter-" + status][0], "meter")
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertIn("not scheduled interviews", html)
+
     def test_stylesheet_accessible(self):
         response = self.client.get("/static/style.css")
         self.addCleanup(response.close)
