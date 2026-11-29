@@ -73,7 +73,7 @@ API statuses are `Applied`, `Assessment`, `Interview`, `Offer`,
 and are displayed with the API labels. New API writes require the exact labels above. `applied_date` is a text date, defaulting to today's UTC date in
 `YYYY-MM-DD` format. Store interview dates as ISO 8601 text (for example,
 `2026-11-20T14:00:00-05:00`) and types as text (for example, `technical`
-or `behavioral`). Future routes should validate dates; SQLite does not enforce
+or `behavioral`). The interview API validates dates; SQLite does not enforce
 their format. Interview types are not restricted to a fixed list.
 
 Always bind data values with placeholders, including values coming from HTTP
@@ -207,7 +207,20 @@ curl -i -X DELETE http://127.0.0.1:5000/applications/1
 POST returns 201, a Location header such as /applications/1, and:
 
 ```json
-{"application":{"id":1,"company_id":1,"company_name":"Example","position":"Backend Intern","status":"Applied","applied_date":"2026-11-17","notes":"Referral"}}
+{
+  "application": {
+    "id": 1,
+    "company_id": 1,
+    "company_name": "Example",
+    "position": "Backend Intern",
+    "status": "Applied",
+    "applied_date": "2026-11-17",
+    "notes": "Referral",
+    "job_posting_url": null,
+    "application_portal_url": null,
+    "email_links": []
+  }
+}
 ```
 
 Single GET and PATCH return the same object envelope. PATCH returns updated values.
@@ -222,6 +235,107 @@ Errors consistently use an `error` field:
 - 500: `{"error":"Database operation failed."}` for unexpected database errors;
   internal details are logged only on the server.
 
+## Interview API
+
+Use the ID of an existing application in these paths. Interview tracking is
+available through the API; the dashboard does not include interview controls yet.
+
+### POST /applications/<id>/interviews
+
+Create an interview with a JSON body containing exactly `interview_date` and
+`type`. Both are required nonempty strings. The date accepts `YYYY-MM-DD` or an
+ISO 8601 datetime containing `T`; include a timezone offset when relevant.
+The type is trimmed and can be any nonempty description, such as `Technical`.
+
+```sh
+curl -i -X POST http://127.0.0.1:5000/applications/1/interviews \
+  -H 'Content-Type: application/json' \
+  -d '{"interview_date":"2026-11-30T14:00:00-05:00","type":"Technical"}'
+```
+
+Returns HTTP 201:
+
+```json
+{
+  "interview": {
+    "id": 1,
+    "application_id": 1,
+    "interview_date": "2026-11-30T14:00:00-05:00",
+    "type": "Technical"
+  }
+}
+```
+
+Malformed JSON, missing/extra fields, blank values, or invalid dates return
+HTTP 400 with `{"error":"..."}`. A valid request for a missing application
+returns HTTP 404 with `{"error":"Application not found."}`. Creating an
+interview does not change the application's status.
+
+### GET /applications/<id>/interviews
+
+No request body is needed:
+
+```sh
+curl http://127.0.0.1:5000/applications/1/interviews
+```
+
+Returns HTTP 200 with interviews ordered by stored `interview_date` ascending,
+then `id` ascending:
+
+```json
+{
+  "interviews": [
+    {
+      "id": 1,
+      "application_id": 1,
+      "interview_date": "2026-11-30T14:00:00-05:00",
+      "type": "Technical"
+    }
+  ]
+}
+```
+
+An existing application with no interviews returns `{"interviews":[]}`.
+A missing application returns HTTP 404 with
+`{"error":"Application not found."}`. Applications with interviews cannot be
+deleted: `DELETE /applications/<id>` returns HTTP 409.
+
+## Statistics API
+
+### GET /statistics
+
+Return the total application count and counts for all six statuses. No request
+body or query parameters are required. These are application counts, so multiple
+interviews or email links do not increase them.
+
+```sh
+curl http://127.0.0.1:5000/statistics
+```
+
+Returns HTTP 200:
+
+```json
+{
+  "total_applications": 6,
+  "by_status": {
+    "Applied": 3,
+    "Assessment": 0,
+    "Interview": 2,
+    "Offer": 1,
+    "Rejected": 0,
+    "Withdrawn": 0
+  }
+}
+```
+
+Every status is included even when its count is zero. Legacy stored statuses
+are combined with their current labels (for example, `interviewing` counts as
+`Interview`). An empty database returns a total of zero and zero for every
+status. The dashboard does not display statistics yet.
+
+Unexpected database failures in interview or statistics requests return HTTP 500
+with `{"error":"Database operation failed."}`.
+
 ## Application resources (Task 5B)
 
 Each application can store an original job posting, an application status portal,
@@ -234,9 +348,11 @@ are fetched, scraped, monitored, or synchronized by this app.
 
 ### Migration instructions for an existing database
 
-Stop the Flask server and review the changes first. These commands operate on
-the default `instance/tracker.db`; migrations were tested only on temporary
-databases during development. They have **not** been applied to your local database.
+For an existing database, stop the Flask server, review the changes, and create
+a backup before running migrations. These commands operate on the default
+`instance/tracker.db`. Both migrations can be run whether the database still
+needs upgrading or has already been upgraded; repeated runs preserve existing
+data. For a new database, use `init-db` as described below.
 
 Activate the virtual environment and create a uniquely named SQLite backup:
 
