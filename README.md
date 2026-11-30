@@ -144,6 +144,9 @@ is running; it does not check the database. Application CRUD routes are describe
 | `templates/index.html` | Dashboard page with the applications table and loading, empty, and error states. |
 | `static/style.css` | Light dashboard styling, distinct status colors, and a responsive table container. |
 | `static/script.js` | Fetches `/applications` and safely displays its JSON data using `textContent`. |
+| `static/management.js` | Application deletion, interview management dialogs, and the global upcoming schedule. |
+| `tests/test_interview_management.py` | Interview ownership, validation, chronological ordering, and protected application deletion. |
+| `tests/test_management_ui.js` | Management behavior checks with the existing DOM stand-in. |
 | `tests/test_frontend.py` | Checks the dashboard title, page response, asset links, and static file delivery. |
 | `database.py` | Opens and closes SQLite connections, enables foreign keys, commits successful transactions, rolls back failures, and initializes the schema. Errors propagate to the caller. |
 | `resource_links.py` | Resource URL validation, email replacement, and batched email reads. |
@@ -232,7 +235,7 @@ Manual form submissions create real application records in your configured datab
   full-width Add button, stacked form fields, scrollable dialog, and visible actions.
 - Verify existing loading/empty/error states and that status remains understandable
   without relying on color. Statistics, Edit, search, and filtering are available;
-  deletion and interview management are not included.
+  deletion and interview management are also available through their row actions.
 
 ## Two-week scope
 
@@ -332,8 +335,8 @@ Errors consistently use an `error` field:
 
 ## Interview API
 
-Use the ID of an existing application in these paths. Interview tracking is
-available through the API; the dashboard does not include interview controls yet.
+Use the ID of an existing application in these paths. The dashboard's
+**Interviews** action lists, adds, edits, and deletes interviews for that application.
 
 ### POST /applications/<id>/interviews
 
@@ -356,7 +359,9 @@ Returns HTTP 201:
     "id": 1,
     "application_id": 1,
     "interview_date": "2026-11-30T14:00:00-05:00",
-    "type": "Technical"
+    "type": "Technical",
+    "date_only": false,
+    "scheduled_at": "2026-11-30T19:00:00+00:00"
   }
 }
 ```
@@ -374,8 +379,9 @@ No request body is needed:
 curl http://127.0.0.1:5000/applications/1/interviews
 ```
 
-Returns HTTP 200 with interviews ordered by stored `interview_date` ascending,
-then `id` ascending:
+Returns HTTP 200 with interviews ordered by their normalized UTC schedule,
+then `id` ascending. Offset differences are taken into account rather than
+sorting the raw text:
 
 ```json
 {
@@ -384,7 +390,9 @@ then `id` ascending:
       "id": 1,
       "application_id": 1,
       "interview_date": "2026-11-30T14:00:00-05:00",
-      "type": "Technical"
+      "type": "Technical",
+      "date_only": false,
+      "scheduled_at": "2026-11-30T19:00:00+00:00"
     }
   ]
 }
@@ -562,4 +570,146 @@ can see saved resources. Keep it local and do not share databases or backups.
 - Check links/labels such as `<b>Invitation</b>` render as plain text. Unsafe
   schemes such as `javascript:` must not save or become clickable.
 - Check narrow mobile layouts and horizontal table scrolling. Statistics, Edit,
-  search, and filtering are available; interview management and delete UI are not included.
+  search, filtering, interview management, and confirmed deletion are available.
+
+## Final application and interview management
+
+### Deleting an application
+
+Select **Delete** on a row. The confirmation identifies the company and position
+and warns that deletion is permanent, including saved application resource links.
+Cancel or Escape performs no write. Confirming calls the existing
+`DELETE /applications/<id>` endpoint. HTTP 204 is handled without parsing JSON.
+Save/delete controls are disabled during a request to prevent duplicate actions.
+
+An application with interviews still returns HTTP 409. The dialog explains that
+you must remove its interviews through **Interviews** first; it never deletes
+interviews automatically. HTTP 404 and network/server failures leave a useful
+error in the confirmation dialog. After successful deletion, the application list,
+global statistics, and upcoming interviews refresh, preserving search and status
+filters. The company record is retained, and application email links cascade.
+
+### Managing interviews
+
+The **Interviews** button opens a keyboard-accessible dialog identifying the company
+and position. All interview records are listed, including past records. Use
+**Add Interview**, or an interview's **Edit** button, to enter a required date,
+optional time, and required type. Suggested types are Technical, Behavioral,
+Recruiter Screen, and Final Round, but custom text is accepted.
+
+Failed saves retain the entered date, time, and type. Canceling the form does not
+save, and Close/Escape returns to the application row. Interview deletion has a
+separate confirmation. Successful interview writes refresh the interview list and
+upcoming section; they never change the application's status. The statistics
+Interview card still counts applications in Interview status, not interview rows.
+
+### Dates, timezones, and upcoming interviews
+
+- The original `interview_date` text is preserved; no schema migration is needed.
+  Responses add `date_only` and `scheduled_at` (an offset-aware UTC ISO datetime)
+  so clients can safely compare schedules without mixing naive and aware values.
+- Date-only records are all-day in **America/New_York**, the Rutgers calendar
+  timezone. They sort at midnight there and remain upcoming for their whole day.
+- Legacy datetimes without an offset are interpreted in America/New_York,
+  including its daylight-saving offset. Ambiguous legacy fall-back times use the
+  first occurrence. Supply an explicit offset through the API for precision at
+  daylight-saving boundaries; timezone-free text cannot express that distinction.
+- Explicit-offset datetimes retain their actual instant. Lists sort by that
+  instant, then interview ID. Timed interviews are upcoming only until their time.
+- The browser displays timed records in the **device's local timezone**, showing
+  the timezone abbreviation. Form date/time inputs use that same device timezone
+  and save an explicit UTC timestamp. Date-only records retain the literal date.
+  Type-only edits omit the date, preserving its original timezone/precision. Local
+  times skipped by the spring clock change are rejected in the form; an ambiguous
+  fall-back time uses the browser's first occurrence unless supplied via the API.
+
+**Upcoming Interviews** shows up to five today/future schedules, in chronological
+order, from all applications regardless of list filters. One global joined read
+avoids a request for each application. Empty and failed-request messages are
+distinct. It refreshes on page load and after successful application or interview
+writes; it does not poll or automatically refresh as the clock advances. Refresh
+the page for a time-based update when no write has occurred.
+
+### Additional interview endpoints
+
+`PATCH /applications/<application_id>/interviews/<interview_id>` accepts a
+nonempty subset of `interview_date` and `type`, using the same validation as POST.
+Omitted fields stay unchanged. Unknown fields, malformed JSON, invalid dates, and
+blank types return HTTP 400. A valid update returns HTTP 200 with the existing
+`{"interview": {...}}` envelope, including `date_only` and `scheduled_at`.
+
+```sh
+curl -X PATCH http://127.0.0.1:5000/applications/1/interviews/1 \
+  -H 'Content-Type: application/json' -d '{"type":"Final Round"}'
+curl -i -X DELETE http://127.0.0.1:5000/applications/1/interviews/1
+```
+
+`DELETE /applications/<application_id>/interviews/<interview_id>` returns HTTP 204
+with no body. Both endpoints enforce ownership: a missing application/interview,
+or an interview belonging to another application, returns HTTP 404 with
+`{"error":"Interview not found for this application."}`.
+
+`GET /interviews` takes no body and returns every interview joined with its
+company name and position, chronologically ordered. List filters are not applied.
+
+```json
+{
+  "interviews": [
+    {
+      "id": 1,
+      "application_id": 1,
+      "company_name": "Example",
+      "position": "Backend Intern",
+      "interview_date": "2026-12-01",
+      "type": "Technical",
+      "date_only": true,
+      "scheduled_at": "2026-12-01T05:00:00+00:00"
+    }
+  ]
+}
+```
+
+### Management testing
+
+```sh
+python -m unittest discover -s tests -v
+node tests/test_dashboard_ui.js
+node tests/test_management_ui.js
+```
+
+All Python writes use temporary databases. JavaScript suites use a DOM stand-in,
+not a real browser. For manual testing without touching your normal database,
+start an isolated development server:
+
+```sh
+source .venv/bin/activate
+python - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from app import create_app
+from database import init_db
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "manual-test.db"
+    init_db(path)
+    create_app({"DATABASE": str(path)}).run(port=5001, use_reloader=False)
+PY
+```
+
+Open `http://127.0.0.1:5001/`. This temporary data disappears when the server stops.
+
+1. Add applications with resources, then add date-only and timed interviews,
+   including a custom type. Confirm prepopulation and type-only edits preserve dates.
+2. Verify upcoming shows today's all-day records, excludes elapsed timed records,
+   and caps at five ordered entries. Check search/status filters do not alter it.
+3. Change interview dates and delete an interview after confirming. Check the list
+   and upcoming section refresh, while application status/count semantics remain.
+4. Attempt application deletion with an interview: expect 409 guidance and no
+   lost data. Remove its interviews, then delete the application. Check statistics,
+   list counts, active filters, and resource removal.
+5. Cancel each deletion, including via Escape. Confirm nothing changes. Check Tab,
+   Shift+Tab, initial Cancel focus, and focus restoration after closing dialogs.
+6. Go offline after opening a form and attempt a save/delete. Check errors, retained
+   inputs, and re-enabled controls. Restore connectivity. Throttle the network and
+   double-click Save/Delete to verify one request only.
+7. Check desktop/mobile layouts, table scrolling, long company/type text, safe
+   literal text rendering, and clear all-day/local-time labels.

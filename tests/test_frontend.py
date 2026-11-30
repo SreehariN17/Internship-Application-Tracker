@@ -107,6 +107,22 @@ class FrontendTests(unittest.TestCase):
         html = self.client.get("/").get_data(as_text=True)
         self.assertIn('href="/static/style.css"', html)
         self.assertIn('src="/static/script.js"', html)
+        self.assertIn('src="/static/management.js"', html)
+
+    def test_interview_and_delete_dialogs(self):
+        parser = self.parse_dashboard()
+        for dialog_id in ('confirmation-dialog', 'interview-dialog'):
+            self.assertEqual(parser.elements[dialog_id][0], 'dialog')
+            self.assertIn('aria-labelledby', parser.elements[dialog_id][1])
+        for field in ('interview-date', 'interview-type'):
+            self.assertIn('required', parser.elements[field][1])
+        self.assertNotIn('required', parser.elements['interview-time'][1])
+        self.assertIn('upcoming-panel', parser.elements)
+        self.assertIn('upcoming-list', parser.elements)
+        self.assertEqual(len(parser.ids), len(set(parser.ids)))
+        response = self.client.get('/static/management.js')
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 200)
 
     def test_search_and_filter_controls(self):
         parser = self.parse_dashboard()

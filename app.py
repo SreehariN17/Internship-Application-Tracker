@@ -1,6 +1,7 @@
 """Flask application and command-line setup."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 import sqlite3
 
@@ -72,28 +73,56 @@ def validated_body(partial=False):
 
 
 
-def validated_interview_body():
+INTERVIEW_TIMEZONE = ZoneInfo("America/New_York")
+
+
+def interview_datetime(value):
+    """Compare every schedule as an aware datetime, including legacy values."""
+    if "T" in value:
+        scheduled = datetime.fromisoformat(value)
+    else:
+        if date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Use YYYY-MM-DD for date-only interviews.")
+        scheduled = datetime.fromisoformat(value)
+    if scheduled.tzinfo is None:
+        scheduled = scheduled.replace(tzinfo=INTERVIEW_TIMEZONE)
+    return scheduled.astimezone(timezone.utc)
+
+
+def interview_json(row):
+    result = dict(row)
+    result["date_only"] = "T" not in result["interview_date"]
+    result["scheduled_at"] = interview_datetime(result["interview_date"]).isoformat()
+    return result
+
+
+def sorted_interviews(rows):
+    return sorted((interview_json(row) for row in rows),
+                  key=lambda row: (datetime.fromisoformat(row["scheduled_at"]), row["id"]))
+
+
+def validated_interview_body(partial=False):
     try:
         data = request.get_json()
     except (BadRequest, UnsupportedMediaType) as error:
         raise ValueError("Send a valid JSON object.") from error
 
-    if not isinstance(data, dict) or set(data) != {"interview_date", "type"}:
+    fields = {"interview_date", "type"}
+    if not isinstance(data, dict) or not data or set(data) - fields or (not partial and set(data) != fields):
         raise ValueError("Provide interview_date and type only.")
 
-    for field in ("interview_date", "type"):
+    for field in fields & data.keys():
         if not isinstance(data[field], str) or not data[field].strip():
             raise ValueError(f"{field} must be a non-empty string.")
 
-    try:
-        if "T" in data["interview_date"]:
-            datetime.fromisoformat(data["interview_date"])
-        elif date.fromisoformat(data["interview_date"]).isoformat() != data["interview_date"]:
-            raise ValueError
-    except ValueError as error:
-        raise ValueError("interview_date must be a valid ISO 8601 date or datetime.") from error
+    if "interview_date" in data:
+        try:
+            interview_datetime(data["interview_date"])
+        except (ValueError, OverflowError) as error:
+            raise ValueError("interview_date must be a valid ISO 8601 date or datetime.") from error
 
-    data["type"] = data["type"].strip()
+    if "type" in data:
+        data["type"] = data["type"].strip()
     return data
 
 
@@ -292,7 +321,7 @@ def create_app(test_config=None):
                 (cursor.lastrowid,)
             ).fetchone()
 
-        return jsonify(interview=dict(interview)), 201
+        return jsonify(interview=interview_json(interview)), 201
 
     
     @app.get("/applications/<int:application_id>/interviews")
@@ -309,15 +338,61 @@ def create_app(test_config=None):
             interviews = connection.execute(
                 "SELECT id, application_id, interview_date, type "
                 "FROM interviews "
-                "WHERE application_id = ? "
-                "ORDER BY interview_date, id",
+                "WHERE application_id = ?",
                 (application_id,)
             ).fetchall()
 
         return jsonify(
-            interviews=[dict(row) for row in interviews]
+            interviews=sorted_interviews(interviews)
         ), 200
 
+    @app.get("/interviews")
+    def all_interviews():
+        """One joined read for the global schedule, independent of list filters."""
+        with connect_db(app.config["DATABASE"]) as connection:
+            rows = connection.execute(
+                "SELECT i.id, i.application_id, i.interview_date, i.type, "
+                "c.name AS company_name, a.position FROM interviews AS i "
+                "JOIN applications AS a ON a.id = i.application_id "
+                "JOIN companies AS c ON c.id = a.company_id"
+            ).fetchall()
+        return jsonify(interviews=sorted_interviews(rows))
+
+    @app.patch("/applications/<int:application_id>/interviews/<int:interview_id>")
+    def update_interview(application_id, interview_id):
+        try:
+            data = validated_interview_body(partial=True)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        with connect_db(app.config["DATABASE"]) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT id FROM interviews WHERE id = ? AND application_id = ?",
+                (interview_id, application_id),
+            ).fetchone()
+            if row is None:
+                return jsonify(error="Interview not found for this application."), 404
+            assignments = ", ".join(f"{field} = ?" for field in data)
+            connection.execute(
+                f"UPDATE interviews SET {assignments} WHERE id = ? AND application_id = ?",
+                (*data.values(), interview_id, application_id),
+            )
+            row = connection.execute(
+                "SELECT id, application_id, interview_date, type FROM interviews WHERE id = ?",
+                (interview_id,),
+            ).fetchone()
+        return jsonify(interview=interview_json(row))
+
+    @app.delete("/applications/<int:application_id>/interviews/<int:interview_id>")
+    def delete_interview(application_id, interview_id):
+        with connect_db(app.config["DATABASE"]) as connection:
+            cursor = connection.execute(
+                "DELETE FROM interviews WHERE id = ? AND application_id = ?",
+                (interview_id, application_id),
+            )
+            if not cursor.rowcount:
+                return jsonify(error="Interview not found for this application."), 404
+        return "", 204
 
 
     return app
