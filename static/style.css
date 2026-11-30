@@ -163,3 +163,25 @@ summary { cursor: pointer; }
   #clear-filters { width: 100%; }
   .results-count { padding-inline: 20px; }
 }
+
+/* Compact application actions and schedule management. */
+.actions-cell { min-width: 190px; }
+.actions-cell .button, .schedule-actions .button { padding: 5px 9px; font-size: 12px; margin: 0 4px 6px 0; }
+.button-danger { background: #CC0033; color: #fff; }
+.button-danger:hover { background: #a8002a; }
+.delete-action { color: #a8002a; }
+.upcoming-panel { margin-bottom: 28px; }
+.panel-message { padding: 0 26px 20px; color: #63738a; font-size: 14px; }
+.schedule-list { list-style: none; padding: 0; margin: 0; }
+.schedule-list > li { padding: 16px 24px; border-top: 1px solid #e2e8f1; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.schedule-description { min-width: 0; overflow-wrap: anywhere; }
+.schedule-description strong { display: block; font-size: 14px; }
+.schedule-description p { margin: 4px 0; color: #63738a; font-size: 13px; }
+.schedule-actions { display: flex; gap: 6px; flex-shrink: 0; }
+#interview-dialog .schedule-list > li { padding-inline: 0; }
+#interview-add { margin-top: 16px; }
+#interview-form { border-top: 1px solid #e2e8f1; margin-top: 20px; }
+@media (max-width: 600px) {
+  .schedule-list > li { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .actions-cell { min-width: 150px; }
+}

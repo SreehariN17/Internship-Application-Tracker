@@ -137,6 +137,7 @@ function createApplicationRow(application) {
 
 function createEditCell(application) {
   const cell = document.createElement("td");
+  cell.className = "actions-cell";
   const button = document.createElement("button");
   button.type = "button";
   button.className = "button button-secondary edit-application";
@@ -147,6 +148,18 @@ function createEditCell(application) {
   button.setAttribute("aria-controls", "application-dialog");
   button.addEventListener("click", () => openEditDialog(application.id, button));
   cell.append(button);
+  for (const action of ["Interviews", "Delete"]) {
+    const control = document.createElement("button");
+    control.type = "button";
+    control.className = "button button-secondary" + (action === "Delete" ? " delete-action" : "");
+    control.textContent = action;
+    control.setAttribute("aria-label", action + " for " + application.company_name + " — " + application.position);
+    control.setAttribute("aria-haspopup", "dialog");
+    control.setAttribute("aria-controls", action === "Delete" ? "confirmation-dialog" : "interview-dialog");
+    control.addEventListener("click", () => action === "Delete"
+      ? openApplicationDeleteDialog(application, control) : openInterviewManager(application, control));
+    cell.append(control);
+  }
   return cell;
 }
 
@@ -446,7 +459,7 @@ async function submitApplication(event) {
   resetResourceFields();
   notification.textContent = isEditing ? "Application updated successfully." : "Application added successfully.";
   notification.hidden = false;
-  await Promise.all([loadApplications(), loadStatistics()]);
+  await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews()]);
   // The table refresh replaces its Edit buttons; restore focus to the new one.
   if (isEditing && !dialog.open) {
     document.querySelector('[data-application-id="' + savedId + '"]')?.focus();

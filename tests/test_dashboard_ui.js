@@ -77,13 +77,14 @@ async function setup() {
       if (options.method === 'PATCH') Object.assign(application, JSON.parse(options.body));
       const requested = new URL(url, 'http://localhost');
       const status = requested.searchParams.get('status');
-      const body = url === '/statistics' ? currentStatistics : url === '/applications/7' ? { application }
+      const body = url === '/interviews' ? {interviews: []} : url === '/statistics' ? currentStatistics : url === '/applications/7' ? { application }
         : { applications: status ? records.filter(record => record.status === status) : records };
       return { ok: true, json: async () => body };
     },
   });
   const run = code => vm.runInContext(code, context);
   run(fs.readFileSync('static/script.js', 'utf8'));
+  run(fs.readFileSync('static/management.js', 'utf8'));
   await new Promise(resolve => setImmediate(resolve));
   return { run, elements, calls, document, application, setApplications(value) { records = value; }, setStatistics(value) { currentStatistics = value; }, setFailure(value) { failure = value; } };
 }
@@ -110,7 +111,7 @@ async function main() {
   await ui.run('submitApplication({preventDefault(){}})');
   const afterSave = ui.calls.slice(callsBeforeSave);
   assert.deepEqual(afterSave.map(call => [call.url, call.method || 'GET']), [
-    ['/applications/7', 'PATCH'], ['/applications', 'GET'], ['/statistics', 'GET'],
+    ['/applications/7', 'PATCH'], ['/applications', 'GET'], ['/statistics', 'GET'], ['/interviews', 'GET'],
   ]);
   assert.deepEqual(JSON.parse(afterSave[0].body), { position: 'Backend Intern', status: 'Interview' });
   assert.equal(ui.elements.get('application-dialog').open, false);
@@ -187,7 +188,7 @@ async function main() {
   const beforeCreate = ui.calls.length;
   await ui.run('submitApplication({preventDefault(){}})');
   assert.deepEqual(ui.calls.slice(beforeCreate).map(call => [call.url, call.method || 'GET']), [
-    ['/applications', 'POST'], ['/applications', 'GET'], ['/statistics', 'GET'],
+    ['/applications', 'POST'], ['/applications', 'GET'], ['/statistics', 'GET'], ['/interviews', 'GET'],
   ]);
 
   ui.setFailure(null);
@@ -314,7 +315,8 @@ async function testSearchAndFilters() {
   await saved.run('submitApplication({preventDefault(){}})');
   assert.equal(saved.elements.get('status-filter').value, 'Applied');
   assert.equal(saved.elements.get('application-search').value, ' exAMPle ');
-  assert.equal(saved.calls.at(-1).url, '/statistics');
+  assert.equal(saved.calls.at(-2).url, '/statistics');
+  assert.equal(saved.calls.at(-1).url, '/interviews');
 
   // Old responses (including failures) cannot replace the latest selected status.
   const race = await setup();
@@ -339,4 +341,5 @@ async function testSearchAndFilters() {
   assert.equal(race.elements.get('error-state').hidden, false);
   assert.equal(race.elements.get('results-count').hidden, true);
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { setup, Element, statistics };
