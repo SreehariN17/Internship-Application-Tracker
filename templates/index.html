@@ -63,6 +63,24 @@
         </button>
       </div>
 
+      <div class="filter-toolbar" role="search" aria-label="Find applications">
+        <div class="filter-field search-field">
+          <label for="application-search">Search applications</label>
+          <input id="application-search" type="search" placeholder="Search company or position..." aria-controls="applications-body">
+        </div>
+        <div class="filter-field">
+          <label for="status-filter">Application status</label>
+          <select id="status-filter" aria-controls="applications-body">
+            <option value="">All Statuses</option>
+            {% for status in ['Applied', 'Assessment', 'Interview', 'Offer', 'Rejected', 'Withdrawn'] %}
+            <option value="{{ status }}">{{ status }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button id="clear-filters" class="button button-secondary" type="button">Clear Filters</button>
+      </div>
+      <p id="results-count" class="results-count" role="status" aria-live="polite" hidden></p>
+
       <div id="loading-state" class="state" role="status">
         <span class="loading-dot" aria-hidden="true"></span>
         <p>Loading your applications…</p>
@@ -73,6 +91,10 @@
         <p>No applications yet. Use Add Application to take your first step.</p>
       </div>
       <div id="error-state" class="state error-state" role="alert" hidden></div>
+      <div id="no-matches-state" class="state" hidden>
+        <h3>No matching applications</h3>
+        <p>Try another company or position, choose a different status, or clear your filters.</p>
+      </div>
 
       <div id="table-container" class="table-container" role="region" aria-label="Applications table; scroll horizontally on small screens" tabindex="0" hidden>
         <table>
