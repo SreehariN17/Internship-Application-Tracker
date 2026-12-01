@@ -9,6 +9,7 @@
   <script src="{{ url_for('static', filename='script.js') }}" defer></script>
   <script src="{{ url_for('static', filename='management.js') }}" defer></script>
   <script src="{{ url_for('static', filename='transfer.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='insights.js') }}" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -139,6 +140,47 @@
       </div>
       <noscript><p class="noscript-message">Enable JavaScript to load your applications.</p></noscript>
     </section>
+    <details id="career-insights" class="career-insights" aria-busy="true">
+      <summary>Career insights <span>Weekly progress, activity &amp; next steps</span></summary>
+      <p id="insights-message" role="status" aria-live="polite">Loading career insights…</p>
+      <button id="insights-retry" type="button" class="button button-secondary">Retry insights</button>
+      <div id="insights-content" hidden>
+        <p id="insights-percentages"></p>
+        <div class="insights-grid">
+          <section aria-labelledby="weekly-heading">
+            <h2 id="weekly-heading">Your weekly goal</h2>
+            <p id="weekly-summary"></p>
+            <progress id="weekly-progress" aria-label="Weekly application goal" max="10" value="0"></progress>
+            <p id="weekly-remaining" role="status"></p>
+            <form id="goal-form" class="goal-form">
+              <label for="weekly-goal">Applications per week</label>
+              <input id="weekly-goal" type="number" min="1" max="100" step="1" required value="10" aria-describedby="goal-help goal-error">
+              <button class="button button-secondary" type="submit">Set goal</button>
+            </form>
+            <p id="goal-help">Preference saved in this browser only. Counts use applied dates, Monday–Sunday.</p>
+            <p id="goal-error" role="alert"></p>
+            <h2>Application activity</h2>
+            <label for="activity-weeks">Show recent weeks</label>
+            <select id="activity-weeks"><option value="4">4 weeks</option><option value="6">6 weeks</option><option value="8" selected>8 weeks</option></select>
+            <ol id="activity-chart" class="activity-chart" aria-label="Weekly application counts"></ol>
+          </section>
+          <section aria-labelledby="attention-heading">
+            <h2 id="attention-heading">Needs your attention</h2>
+            <p>Suggested next steps, based on simple rules. Opening an application works even when table filters hide it.</p>
+            <ol id="attention-list" class="attention-list"></ol>
+            <p id="attention-empty" hidden>You're all caught up. No follow-up, assessment, or interview preparation suggestions right now.</p>
+            <button id="attention-more" type="button" class="button button-secondary" aria-expanded="false" aria-controls="attention-list" hidden>Show more</button>
+          </section>
+        </div>
+      </div>
+      <nav class="career-resources" aria-label="Rutgers career resources">
+        <strong>Explore career resources</strong>
+        <a href="https://app.joinhandshake.com/auth?auth=590" target="_blank" rel="noopener noreferrer">Rutgers Handshake</a>
+        <a href="https://careers.rutgers.edu/" target="_blank" rel="noopener noreferrer">Career Exploration and Success</a>
+        <a href="https://careers.rutgers.edu/career-fairs" target="_blank" rel="noopener noreferrer">Career fairs</a>
+      </nav>
+    </details>
+
     <footer class="page-footer">Built by Rutgers students, for students.</footer>
   </main>
   <dialog id="application-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-description">

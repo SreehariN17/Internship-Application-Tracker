@@ -222,6 +222,7 @@ function saveInlineEdit(state, destination = null) {
     findEditableCell(result.application.id, state.field)?.classList.add("cell-saved");
     await focusAfterInlineSave(state, destination);
     // Status affects counts; company/position affect upcoming descriptions.
+    loadInsights();
     if (state.field === "status") loadStatistics();
     if (["company_name", "position"].includes(state.field)) loadUpcomingInterviews();
     return true;
@@ -265,7 +266,7 @@ async function quickAddApplication(event) {
   }
   quickAddForm.reset();
   managementNotification("Application added. Quick Add defaults to Applied and today’s local date.");
-  await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews()]);
+  await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews(), loadInsights()]);
   company.focus();
 }
 quickAddForm.addEventListener("submit", quickAddApplication);

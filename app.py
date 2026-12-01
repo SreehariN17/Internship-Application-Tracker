@@ -1,7 +1,7 @@
 """Flask application and command-line setup."""
 
 from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 import sqlite3
 
@@ -9,6 +9,7 @@ import click
 from flask import Flask, Response, jsonify, render_template, request
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
+from career_insights import calculate_insights
 from database import connect_db, init_db, migrate_resources, migrate_statuses
 from resource_links import RESOURCE_FIELDS, load_email_links, replace_email_links, validate_resources
 from spreadsheet_io import build_preview, csv_output, duplicate_key, existing_keys, local_date
@@ -219,6 +220,22 @@ def create_app(test_config=None):
             rows = connection.execute(query, parameters).fetchall()
             applications = application_results(connection, rows)
         return jsonify(applications=applications)
+
+    @app.get("/insights")
+    def insights():
+        try:
+            zone = ZoneInfo(request.args.get("time_zone", "America/New_York"))
+            reference = date.fromisoformat(local_date(request.args.get(
+                "local_date", datetime.now(zone).date().isoformat())))
+            # Eight full reporting periods need room before the reference date.
+            if reference.year < 2 or reference.year >= 9999:
+                raise ValueError("local_date must be between years 0002 and 9998.")
+        except (ValueError, ZoneInfoNotFoundError):
+            return jsonify(error="Use a valid local_date (YYYY-MM-DD) and IANA time_zone."), 400
+        with connect_db(app.config["DATABASE"]) as connection:
+            result = calculate_insights(connection, reference, zone, STATUSES,
+                                        LEGACY_STATUSES, interview_json)
+        return jsonify(result)
 
     @app.get("/statistics")
     def statistics():

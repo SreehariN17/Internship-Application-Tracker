@@ -17,6 +17,7 @@ async function main() {
   let exists = true;
   let nextId = 1;
   ui.setFailure(async (url, options) => {
+    if (url.startsWith('/insights?')) return json({applications_this_week:0,total_applications:exists?1:0,current_interview_percent:0,current_offer_percent:0,weekly_activity:[],suggestions:[]});
     if (url === '/statistics') return json(statistics(exists ? {Applied: 1} : {}));
     if (url === '/interviews') return json({interviews: interviews.map(interview => ({...interview,
       company_name: ui.application.company_name, position: ui.application.position}))});
@@ -57,6 +58,7 @@ async function main() {
   ui.elements.get('interview-type').value = 'Custom Technical';
   const beforeCreate = ui.calls.length;
   await ui.run('saveInterview({preventDefault(){}})');
+  assert.ok(ui.calls.slice(beforeCreate).some(call=>call.url.startsWith('/insights?')));
   assert.equal(interviews.length, 1);
   assert.equal(interviews[0].interview_date, '2099-01-01');
   assert.ok(ui.calls.slice(beforeCreate).some(call => call.url === '/interviews'));
@@ -100,6 +102,7 @@ async function main() {
   assert.equal(interviews.length, 1);
   ui.elements.get('interview-list').children[0].children[1].children[1].listeners.click();
   await ui.run('confirmDeletion()');
+  assert.ok(ui.calls.at(-1).url.startsWith('/insights?'));
   assert.equal(interviews.length, 0);
   assert.match(ui.elements.get('upcoming-message').textContent, /No upcoming interviews/);
   ui.elements.get('interview-close').listeners.click();
@@ -109,11 +112,12 @@ async function main() {
   ui.run('openApplicationDeleteDialog({id:7,company_name:"Example",position:"Intern"}, addButton)');
   const beforeDelete = ui.calls.length;
   await ui.run('confirmDeletion()');
+  assert.ok(ui.calls.slice(beforeDelete).some(call=>call.url.startsWith('/insights?')));
   assert.equal(exists, false);
   assert.equal(ui.elements.get('confirmation-dialog').open, false);
   assert.equal(ui.elements.get('status-filter').value, 'Applied');
   assert.equal(ui.elements.get('application-search').value, 'Example');
-  assert.deepEqual(ui.calls.slice(beforeDelete).map(call => call.url), [
+  assert.deepEqual(ui.calls.slice(beforeDelete).filter(call => !call.url.startsWith('/insights?')).map(call => call.url), [
     '/applications/7', '/applications', '/applications?status=Applied', '/statistics', '/interviews',
   ]);
   assert.equal(ui.elements.get('stat-total').textContent, 0);

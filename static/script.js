@@ -482,7 +482,7 @@ async function submitApplication(event) {
   resetResourceFields();
   notification.textContent = isEditing ? "Application updated successfully." : "Application added successfully.";
   notification.hidden = false;
-  await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews()]);
+  await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews(), loadInsights()]);
   // The table refresh replaces its Edit buttons; restore focus to the new one.
   if (isEditing && !dialog.open) {
     document.querySelector('.edit-application[data-application-id="' + savedId + '"]')?.focus();
