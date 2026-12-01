@@ -28,3 +28,6 @@ backups/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Deliberately shared fictional presentation data.
+!examples/presentation_applications.csv

@@ -9,8 +9,10 @@ Students often spread application details across spreadsheets, email, job sites,
 and calendars. ScarletTrack brings those details into one place while keeping
 the implementation understandable: Python, Flask, SQLite, and vanilla JavaScript.
 
-**Scope:** a local, single-user learning and portfolio project. It has no
+**Scope:** a local, single-user learning and portfolio project. Normal local mode has no
 accounts or authentication and is not ready for public multi-user deployment.
+The optional hosted presentation mode adds a shared Basic Auth gate and CSRF
+protection around an isolated temporary dataset; it is not a multi-user service.
 The scarlet styling is Rutgers-inspired; this is not an official university
 product or an assertion of university endorsement.
 
@@ -62,7 +64,7 @@ No screenshots or deployed service are claimed here.
 
 ## Stack and architecture
 
-Python 3.11+, Flask (the only direct external dependency), SQLite through Python's
+Python 3.11+, Flask and Gunicorn (for the optional hosted demo), SQLite through Python's
 standard library, server-rendered HTML, CSS, vanilla JavaScript, unittest, and Git.
 Node.js is optional for JavaScript logic tests; there is no npm install or build.
 Python installations need IANA timezone data, including `America/New_York`.
@@ -109,6 +111,9 @@ resource_links.py        HTTP(S) URL validation and batch email-link persistence
 spreadsheet_io.py        CSV/TSV parsing, normalization, duplicate checks, export
 career_insights.py       Weekly activity and rule-based suggestions
 demo.py                  Temporary-only fictional demonstration server
+hosted_demo.py           Empty-by-default, authenticated temporary hosted WSGI app
+render.yaml              Free Render service configuration; no automatic deploys
+examples/                Fictional presentation CSV
 templates/index.html     Dashboard and native dialogs
 static/style.css         Responsive scarlet design and accessibility styles
 static/script.js         Application display, full editing, resources, filters, stats
@@ -457,7 +462,7 @@ or screen-reader compatibility.
 
 ## Security, privacy, and limitations
 
-- Local single-user only: **no authentication, authorization, CSRF protection,
+- Normal local mode is single-user only: **no authentication, authorization, CSRF protection,
   encryption at rest, cloud backup, or multi-user isolation**. Run on loopback;
   do not expose the Flask development server to a network or put personal data
   on a public deployment. Do not enable debug mode for demonstrations with data.
@@ -503,3 +508,122 @@ model before any shared use. These are not implemented release features.
 
 [MIT License](LICENSE), copyright © 2026 Sreehari Nair, as recorded in the
 existing license. The license text has not been changed.
+
+## Optional hosted presentation on Render
+
+This is a **shared, temporary demonstration**, not a production multi-user
+tracker. `hosted_demo.py` uses the existing factory, initializes a fresh database
+in the operating system temporary directory once per worker startup, and disables
+debug mode. It never opens or copies `instance/tracker.db`. Normal local mode
+and `demo.py` are unchanged. Hosted mode starts empty so you can demonstrate
+importing data live; set `HOSTED_DEMO_SEED=true` to reuse the fictional 24-record
+dataset instead.
+
+### Local hosted-mode check (macOS / Linux / WSL)
+
+From the project root, use a username and a strong unique demonstration password.
+The password prompt below avoids putting the password in shell history:
+
+```sh
+source .venv/bin/activate
+pip install -r requirements.txt
+export HOSTED_DEMO_USERNAME=presenter
+export HOSTED_DEMO_PASSWORD="$(python -c 'import getpass; print(getpass.getpass("Demo password: "))')"
+export HOSTED_DEMO_SEED=false
+export PORT=5010
+gunicorn --workers 1 --bind 127.0.0.1:$PORT hosted_demo:app
+```
+
+Open `http://127.0.0.1:5010/` and enter those credentials in the browser's Basic
+Auth prompt. `curl http://127.0.0.1:5010/health` should return `{"status":"ok"}`
+without authentication; unauthenticated `/applications` should return 401.
+Ctrl+C stops the server. Gunicorn requires a Unix-like environment; use WSL for
+this check on Windows. The existing local Flask commands remain available.
+
+### Render configuration (manual deployment only)
+
+Use a **Python Web Service**, the `feature/hosted-demo` branch, and the **Free**
+instance plan. `render.yaml` records the same configuration and disables automatic
+deploys. This repository change does not create or deploy any service; the branch
+must be reviewed and made available in your Git provider before Render can build
+it. Do not select a paid plan, disk, or database.
+
+Build command:
+
+```sh
+pip install -r requirements.txt
+```
+
+Start command:
+
+```sh
+gunicorn --workers 1 --bind 0.0.0.0:$PORT hosted_demo:app
+```
+
+Health check path: **`/health`**. Render supplies `PORT` automatically and terminates
+HTTPS. Share only the HTTPS service URL. These commands follow the official
+[Render Flask guide](https://render.com/docs/deploy-flask); the free plan and
+configuration fields are documented in the
+[Blueprint reference](https://render.com/docs/blueprint-spec).
+
+| Environment variable | Value |
+| --- | --- |
+| `HOSTED_DEMO_USERNAME` | Required: your chosen nonblank Basic Auth username, without a colon |
+| `HOSTED_DEMO_PASSWORD` | Required: a long, unique, random password; set as a secret, never commit it |
+| `HOSTED_DEMO_SEED` | Optional: `false` (default, empty database) or `true` (fictional prepopulation) |
+| `PORT` | Provided by Render; set to `5010` for the local command above |
+
+With missing/blank credentials, all hosted routes except health fail closed with
+503. Invalid credentials return 401. Dashboard, static assets, API routes,
+imports, exports, and interviews all require Basic Auth. There are no individual
+user accounts: **all authorized visitors share the same temporary database and
+can change or delete its contents**. Use a small trusted audience and a strong
+password; there is no brute-force rate limiter or user-level authorization.
+
+Mutating requests require the startup-specific `X-CSRF-Token` provided to the
+authenticated dashboard. Existing Fetch calls attach it automatically; browsers
+also cannot mutate from a different Origin. Curl/API clients must first fetch
+`/` with Basic Auth, extract the `hosted-csrf-token` meta value, then include
+`X-CSRF-Token` with their write requests. Authentication remains required.
+Responses disable caching and framing. If a worker restarts, reload the dashboard
+for a new token. Normal local pages have no token and need no additional headers.
+
+**Keep exactly one worker and one instance.** Do not add `--preload`, reload mode,
+worker recycling, background workers, or multiple instances. Each new worker gets
+its own temporary dataset; restart/redeploy/worker replacement resets the demo.
+There is no persistent disk or migration against a personal database. SQLite
+relationships, constraints, CRUD, statistics, and insights work as before.
+
+Render free services can spin down after inactivity and can lose local files on
+restart, redeployment, or spin-down; cold starts may delay the presentation.
+Open the demo shortly before presenting, authenticate, then import after it is
+awake. Keep the CSV handy for re-import. See
+[Render free-service limitations](https://render.com/docs/free). Do not enter
+sensitive information, credentials in notes/URLs, or real personal applications.
+Basic Auth credentials can remain cached by the browser; close the private
+browser session afterward. There is no application logout flow.
+
+### Presentation import
+
+Upload **`examples/presentation_applications.csv`** using **Import → CSV → Read &
+Preview**, review all 12 valid fictional rows, then import the selected rows.
+The exact supported headers are Company, Position, Status, Applied Date, Notes,
+Job Posting URL, and Application Portal URL. All companies/notes are explicitly
+fictional, URLs use example.com, and all six statuses appear. Dates target early
+December 2026: on December 3 there are four applications from the week beginning
+November 30 and two older Applied records eligible for follow-up suggestions.
+Dates are fixed presentation examples, not dynamically adjusted; update fictional
+dates if presenting later. The CSV does not create interview records or email
+collections; demonstrate those using the existing forms.
+
+The file is the sole deliberate exception to the CSV ignore rule. It is tested
+against an empty authenticated hosted database, including preview, import,
+statistics/insights, and export. Re-import duplicates are skipped by default.
+
+Run all existing suites plus the hosted tests with
+`python -m unittest discover -s tests -v`. The dashboard JavaScript suite also
+checks hosted CSRF headers on application writes, shared mutation requests, and
+CSV exports. Before presenting, verify the HTTPS login prompt, empty dashboard,
+12-row import, one application edit, interview creation/deletion, and global
+statistics/insights in an actual browser. No hosted service or URL has been
+created or published by this task.

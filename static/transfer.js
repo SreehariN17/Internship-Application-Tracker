@@ -217,7 +217,7 @@ async function exportSpreadsheet() {
   exportBusy = true;
   button.disabled = true;
   try {
-    const response = await fetch("/applications/export", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+    const response = await fetch("/applications/export", {method: "POST", headers: {"Content-Type": "application/json", ...csrfHeaders()}, body: JSON.stringify(payload)});
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.error || "Couldn’t export applications.");

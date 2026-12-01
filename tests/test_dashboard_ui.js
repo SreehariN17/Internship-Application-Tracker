@@ -279,6 +279,7 @@ async function main() {
   assert.equal(canceledLoad.elements.get('application-dialog').open, false);
   assert.equal(canceledLoad.elements.get('email-link-rows').children.length, 0);
   assert.equal(canceledLoad.calls.some(call => call.method === 'PATCH'), false);
+  await testHostedRequestHeaders();
   await testSearchAndFilters();
   console.log('Dashboard JavaScript behavior checks passed (DOM stand-in; no browser interaction).');
 }
@@ -386,3 +387,30 @@ async function testSearchAndFilters() {
 }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
 module.exports = { setup, Element, statistics };
+
+async function testHostedRequestHeaders() {
+  const ui = await setup();
+  assert.equal(Object.keys(ui.run('csrfHeaders()')).length,0);
+  const previous = ui.document.querySelector.bind(ui.document);
+  ui.document.querySelector = selector => selector === 'meta[name="hosted-csrf-token"]'
+    ? {content:'fictional-test-csrf-token'} : previous(selector);
+  assert.equal(ui.run('csrfHeaders()["X-CSRF-Token"]'),'fictional-test-csrf-token');
+  ui.run('openApplicationDialog()');
+  ui.elements.get('company-name').value='Fictional Hosted';
+  ui.elements.get('position').value='Intern';
+  await ui.run('submitApplication({preventDefault(){}})');
+  assert.equal(ui.calls.find(call=>call.url==='/applications' && call.method==='POST').headers['X-CSRF-Token'],'fictional-test-csrf-token');
+  await ui.run('openEditDialog(7, addButton)');
+  ui.elements.get('position').value='Hosted Backend Intern';
+  await ui.run('submitApplication({preventDefault(){}})');
+  assert.equal(ui.calls.find(call=>call.method==='PATCH').headers['X-CSRF-Token'],'fictional-test-csrf-token');
+  await ui.run('managementRequest("/applications/7", {method:"DELETE"})');
+  assert.equal(ui.calls.at(-1).headers['X-CSRF-Token'],'fictional-test-csrf-token');
+  await ui.run('managementRequest("/applications/import/preview", {method:"POST", body:"{}"})');
+  assert.equal(ui.calls.at(-1).headers['X-CSRF-Token'],'fictional-test-csrf-token');
+  ui.setFailure(async()=>({ok:true,blob:async()=>new Blob(['fictional csv'])}));
+  ui.document.getElementById('export-scope').value='all';
+  await ui.run('exportSpreadsheet()');
+  assert.equal(ui.calls.at(-1).url,'/applications/export');
+  assert.equal(ui.calls.at(-1).headers['X-CSRF-Token'],'fictional-test-csrf-token');
+}

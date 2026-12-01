@@ -4,7 +4,7 @@
 async function managementRequest(url, options = {}) {
   const response = await fetch(url, {
     ...options,
-    headers: { Accept: "application/json", ...(options.body ? { "Content-Type": "application/json" } : {}) },
+    headers: { Accept: "application/json", ...csrfHeaders(), ...(options.body ? { "Content-Type": "application/json" } : {}) },
   });
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
