@@ -15,6 +15,48 @@ class DashboardManagementTests(unittest.TestCase):
         init_db(path)
         self.client = create_app({'TESTING': True, 'DATABASE': str(path)}).test_client()
 
+    def test_single_field_patches_preserve_resources_and_interviews(self):
+        application = self.client.post('/applications', json={
+            'company_name': 'Example', 'position': 'Intern', 'status': 'Applied',
+            'applied_date': '2026-11-30', 'notes': 'Original',
+            'job_posting_url': 'https://example.com/job',
+            'application_portal_url': 'https://example.com/portal',
+            'email_links': [{'label': 'Invitation', 'url': 'https://example.com/email'}],
+        }).json['application']
+        url = f"/applications/{application['id']}"
+        interview = self.client.post(url + '/interviews', json={
+            'interview_date': '2026-12-01', 'type': 'Technical',
+        }).json['interview']
+        expected = dict(application)
+        for field, value in [('company_name', 'New Company'), ('position', 'Backend Intern'),
+                             ('status', 'Interview'), ('applied_date', '2026-12-02'),
+                             ('notes', 'First line\nSecond line')]:
+            with self.subTest(field=field):
+                response = self.client.patch(url, json={field: value})
+                self.assertEqual(response.status_code, 200)
+                updated = response.json['application']
+                expected[field] = value
+                if field == 'company_name':
+                    self.assertNotEqual(updated['company_id'], expected['company_id'])
+                    expected['company_id'] = updated['company_id']
+                self.assertEqual(updated, expected)
+                self.assertEqual(self.client.get(url + '/interviews').json['interviews'], [interview])
+        self.assertEqual(self.client.get('/statistics').json['by_status']['Interview'], 1)
+
+    def test_quick_add_minimal_request(self):
+        response = self.client.post('/applications', json={
+            'company_name': 'Quick Company', 'position': 'Intern',
+            'status': 'Applied', 'applied_date': '2026-11-30',
+        })
+        self.assertEqual(response.status_code, 201)
+        application = response.json['application']
+        self.assertEqual(application['status'], 'Applied')
+        self.assertIsNone(application['notes'])
+        self.assertIsNone(application['job_posting_url'])
+        self.assertIsNone(application['application_portal_url'])
+        self.assertEqual(application['email_links'], [])
+        self.assertEqual(self.client.get('/statistics').json['total_applications'], 1)
+
     def test_filtered_resource_list_does_not_change_global_statistics(self):
         for status in ('Applied', 'Offer'):
             response = self.client.post('/applications', json={
