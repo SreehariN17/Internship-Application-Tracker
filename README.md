@@ -212,6 +212,10 @@ is running; it does not check the database. Application CRUD routes are describe
 | `static/style.css` | Light dashboard styling, distinct status colors, and a responsive table container. |
 | `static/script.js` | Fetches `/applications` and safely displays its JSON data using `textContent`. |
 | `static/spreadsheet.js` | Inline editors, keyboard navigation, column sorting, and Quick Add using existing APIs. |
+| `static/transfer.js` | Accessible CSV/paste import preview, column mapping, row selection, and CSV downloads. |
+| `spreadsheet_io.py` | Standard-library CSV/TSV parsing, normalization, duplicate preview, and safe CSV output. |
+| `tests/test_spreadsheet_io.py` | Import/export and rollback tests using temporary SQLite databases. |
+| `tests/test_transfer_ui.js` | Import/export workflow checks using the shared DOM stand-in. |
 | `tests/test_spreadsheet_ui.js` | Spreadsheet behavior checks using the shared dependency-free DOM stand-in. |
 | `static/management.js` | Application deletion, interview management dialogs, and the global upcoming schedule. |
 | `tests/test_interview_management.py` | Interview ownership, validation, chronological ordering, and protected application deletion. |
@@ -745,6 +749,7 @@ python -m unittest discover -s tests -v
 node tests/test_dashboard_ui.js
 node tests/test_management_ui.js
 node tests/test_spreadsheet_ui.js
+node tests/test_transfer_ui.js
 ```
 
 All Python writes use temporary databases. JavaScript suites use a DOM stand-in,
@@ -783,3 +788,202 @@ Open `http://127.0.0.1:5001/`. This temporary data disappears when the server st
    double-click Save/Delete to verify one request only.
 7. Check desktop/mobile layouts, table scrolling, long company/type text, safe
    literal text rendering, and clear all-day/local-time labels.
+
+## Spreadsheet import, export, and bulk paste (Task 9B)
+
+No schema migration or new dependency is required for this feature. Imports create
+new applications only; they never update existing applications or their notes,
+statuses, resources, or interviews. There is no direct spreadsheet synchronization
+or account connection.
+
+### Move a tracker from Google Sheets or Excel
+
+1. In Google Sheets, choose **File → Download → Comma-separated values (.csv)**
+   for the current sheet. In Excel, use **Save As → CSV UTF-8 (Comma delimited)**.
+   Include a column-header row. Only comma-delimited UTF-8 CSV is accepted here;
+   a UTF-8 BOM is supported. Convert other encodings/formats first.
+2. Alternatively, copy a rectangular spreadsheet range including its header row.
+   Select **Import → Paste from spreadsheet** and paste the copied cells. This
+   mode reads tab-separated text with quote-aware parsing, including multiline cells.
+3. Select **Import** near Add Application, choose the file or paste text, and select
+   **Read & Preview**. Opening Import first attempts to save an active inline edit;
+   if that save fails, the editor remains available and Import does not open.
+4. Review the automatically recognized columns. Use **Map columns** for unfamiliar
+   headers, or leave irrelevant source columns unmapped. Each source column may
+   map to one application field; company and position must have nonempty values.
+   After changing the source or mapping, preview again before importing.
+5. Review total, valid, invalid, duplicate, and defaulted-row counts. The table shows
+   normalized values, row-specific errors, potential duplicates, and fields given
+   defaults. Valid includes potential duplicates; it does not mean every valid row
+   is selected. Blank rows are ignored. Row numbers count parsed spreadsheet
+   records including the header, rather than physical text lines inside quoted notes.
+6. Uncheck rows to skip them. Invalid rows cannot be selected. Potential duplicates
+   are skipped by default; enable **Include potential duplicates** only when these
+   are legitimate separate applications. Select **Import Selected** to write.
+
+Cancel/Close/Escape before confirmation creates no records. Invalid nonempty
+values are never silently replaced. Correct the source file/paste or mappings and
+preview again. Failed submissions retain the preview and source. The final import
+rechecks validation and duplicates; a newly detected duplicate may be skipped even
+if it was not flagged in the earlier preview.
+
+The success summary reports imported and skipped counts. The list, global
+statistics, and upcoming interviews refresh while preserving search, status, and
+sorting. If imported records are hidden by active filters, the summary says so.
+Clear Filters to find them. There is no automatic undo for a confirmed import.
+
+### Supported headers and values
+
+Headers ignore capitalization, extra whitespace, and underscores/hyphens. When
+multiple headers match a field, the first is chosen automatically; manual mapping
+can change that choice. Unmapped source columns are ignored.
+
+| Application field | Recognized column names |
+| --- | --- |
+| Company | Company, Company Name, Employer |
+| Position | Position, Role, Job Title, Internship |
+| Status | Status, Application Status |
+| Applied Date | Applied Date, Date Applied, Application Date, Date |
+| Notes | Notes, Comments |
+| Job Posting URL | Job Posting, Job URL, Job Posting URL |
+| Application Portal URL | Application Portal, Portal URL, Application Portal URL |
+
+Company and position are required. Missing/blank status defaults to **Applied**;
+missing/blank date defaults to **today in the importing browser's local timezone**.
+Both defaults are identified in the preview. API clients supply that date explicitly
+using `local_date` so server timezone differences do not change it.
+
+Dates accept real `YYYY-MM-DD` and US `MM/DD/YYYY` values, including `M/D/YYYY`.
+Two-digit years, day-first formats, free text, and impossible dates are rejected.
+The six canonical statuses are recognized case-insensitively, plus these aliases:
+
+| Source status | Normalized status |
+| --- | --- |
+| Submitted, Application Submitted | Applied |
+| OA, Online Assessment | Assessment |
+| Interviewing | Interview |
+| Offered | Offer |
+| Rejection | Rejected |
+| Withdrawal | Withdrawn |
+
+Unknown nonempty statuses produce validation errors. Optional URLs use the same
+HTTP/HTTPS, hostname, credential, and length validation as the application API.
+Notes preserve quoted commas, quotes, Unicode, and line breaks. Quoting is parsed
+using Python's `csv` module, not by splitting on commas or tabs.
+
+### Potential duplicate rules and transaction safety
+
+A duplicate key consists of normalized company, position, and ISO applied date.
+Company/position comparisons ignore case and collapse surrounding/repeated
+whitespace. These are **potential** duplicates, not proof that two roles are the
+same. Matches are checked within the source and against existing applications.
+Later matching source rows remain flagged even if an earlier row is deselected;
+explicit duplicate inclusion permits importing them.
+
+At confirmation, the original text and mapping are parsed and validated again.
+A SQLite `BEGIN IMMEDIATE` transaction covers the duplicate recheck, company
+reuse/creation, and all selected application inserts. An unexpected database
+failure rolls the entire import back. Company matching reuses the existing API's
+trimmed, case-insensitive lookup. Explicitly included duplicates create additional
+applications; they never overwrite records.
+
+Limits: **1,000 nonblank application rows**, **2 MB of decoded UTF-8 source text**,
+100 source columns, and the standard CSV parser's 131,072-character cell limit.
+Files are decoded in browser memory and sent as text; uploaded files are not saved
+permanently. `.xlsx` workbooks, semicolon-delimited regional CSV, multiple sheets,
+interview rows, and labeled email collections are not imported in this version.
+
+### Export and template
+
+Choose **Current view** or **All applications** beside Export, then select
+**Export**. Current view includes exactly the visible applications in their selected
+sort order. All applications uses the backend's default newest-date/ID order.
+Exporting an empty view downloads headers only. Active unsaved inline edits must
+save successfully before export. Export does not change the database.
+
+The CSV contains Company, Position, Status, Applied Date, Notes, Job Posting URL,
+and Application Portal URL. Standard CSV quoting handles commas, quotes, Unicode,
+and multiline notes; output uses CRLF records and a UTF-8 BOM for Excel. The filename
+uses the browser's local date: `scarlettrack-applications-YYYY-MM-DD.csv`.
+
+For spreadsheet formula-injection protection, cells beginning with a control
+character, or with `=`, `+`, `-`, or `@` after leading whitespace/control characters
+or a BOM, receive a leading apostrophe. This is intentional sanitization and can
+change literal cell text when read outside a spreadsheet or re-imported; export
+is not a lossless archival format.
+
+**CSV export is not a complete database backup.** It excludes associated interviews
+and multiple labeled email links. Use the SQLite backup instructions above when
+preserving the complete tracker. Exported files may contain personal notes and
+private portal URLs; share them carefully.
+
+Within Import, **Download Template** supplies supported headers and one clearly
+fictional application. Replace/remove the example before importing your real data.
+The template is accepted by ScarletTrack's own preview/import workflow.
+
+### Transfer API endpoints
+
+All POST bodies below use `Content-Type: application/json`. Files are sent as
+text, not filesystem paths or executable uploads. Existing application endpoints
+and their response wrappers are unchanged.
+
+| Endpoint | Request and response |
+| --- | --- |
+| `POST /applications/import/preview` | `{text, format, local_date, mapping?}`; returns HTTP 200 with `headers`, `mapping`, `rows`, and `summary`. No writes. |
+| `POST /applications/import` | Same source fields plus `selected_rows` and optional boolean `include_duplicates` (default false); returns HTTP 201 with `imported`, `skipped`, `duplicate_skipped`, and `imported_ids`. |
+| `POST /applications/export` | `{local_date, application_ids?}`; returns CSV. Omit IDs for all applications; supply ordered distinct IDs for the current view, or `[]` for headers only. At most 10,000 selected IDs. |
+| `GET /applications/import/template?local_date=YYYY-MM-DD` | Downloads a fictional CSV template. If omitted, the template date uses the server's current date. |
+
+`format` is `csv` or `tsv`. `local_date` is a valid ISO date representing the
+client's local today. An optional mapping uses the seven internal field names
+(`company_name`, `position`, `status`, `applied_date`, `notes`, `job_posting_url`,
+`application_portal_url`) with zero-based source-column indices or null. Omitted
+mapping fields are unmapped. Unknown fields, duplicate mapped columns, malformed
+sources/selections, or limits return HTTP 400 with `{"error":"..."}`. Row-specific
+validation failures appear in the preview with `valid:false` and `errors`.
+Selecting an invalid row in a final import request returns 400 with no inserts.
+
+Example preview request:
+
+```json
+{
+  "format": "csv",
+  "local_date": "2026-11-30",
+  "text": "Employer,Role,Status,Date\nExample Company,Backend Intern,OA,11/29/2026\n"
+}
+```
+
+To import the first data row, send the same body to `/applications/import` with
+`"selected_rows":[2]` and `"include_duplicates":false`. Counts marked skipped
+include unselected, invalid, and duplicate-skipped source rows. A database error
+returns the existing generic HTTP 500 response and rolls back all import writes.
+
+### Transfer testing checklist
+
+Run all Python tests and all JavaScript suites:
+
+```sh
+python -m unittest discover -s tests -v
+node tests/test_dashboard_ui.js
+node tests/test_management_ui.js
+node tests/test_spreadsheet_ui.js
+node tests/test_transfer_ui.js
+```
+
+Use the temporary manual-test server documented above so your regular database
+is untouched. JavaScript automated tests use a DOM stand-in, not browser automation.
+
+1. Import the template and paste a headered spreadsheet range containing Unicode,
+   a quoted comma, and multiline notes. Check normalized values and defaults.
+2. Rename columns to unfamiliar labels, map them manually, and preview again.
+   Leave an irrelevant column unmapped. Correct invalid statuses/dates/URLs.
+3. Test duplicates within a file and against a previously imported row. Check the
+   default skip, explicit inclusion, deselection, and imported/skipped summaries.
+4. Cancel a preview and verify no records appear. Simulate offline/server failures
+   and check that the source/preview remains available with a useful error.
+5. Keep search/status/sort active during import. Confirm preserved controls,
+   refreshed statistics, and the hidden-record message when appropriate.
+6. Export all and the current view. Open the downloaded CSV in your spreadsheet
+   app; check order, quotes, Unicode, multiline notes, and apostrophe sanitization.
+7. Check keyboard focus, Escape/Cancel, mobile preview scrolling, and that a failed
+   inline save prevents Import from opening without discarding the attempted value.

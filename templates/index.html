@@ -8,6 +8,7 @@
   <script src="{{ url_for('static', filename='spreadsheet.js') }}" defer></script>
   <script src="{{ url_for('static', filename='script.js') }}" defer></script>
   <script src="{{ url_for('static', filename='management.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='transfer.js') }}" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -66,9 +67,12 @@
           <h2 id="applications-heading">Your applications</h2>
           <p id="application-order-label" class="sort-label">Every opportunity, in one place · Newest first</p>
         </div>
+        <div class="application-controls">
+        <button id="open-import" class="button button-secondary" type="button" aria-haspopup="dialog" aria-controls="import-dialog">Import</button>
         <button id="add-application" class="button button-primary" type="button" aria-haspopup="dialog" aria-controls="application-dialog">
           <span aria-hidden="true">＋</span> Add Application
         </button>
+        </div>
       </div>
 
       <div class="filter-toolbar" role="search" aria-label="Find applications">
@@ -86,6 +90,8 @@
           </select>
         </div>
         <button id="clear-filters" class="button button-secondary" type="button">Clear Filters</button>
+        <div class="filter-field export-field"><label for="export-scope">CSV export</label><select id="export-scope"><option value="view">Current view</option><option value="all">All applications</option></select></div>
+        <button id="export-applications" class="button button-secondary" type="button">Export</button>
       </div>
       <form id="quick-add-form" class="quick-add-form" aria-labelledby="quick-add-heading">
         <strong id="quick-add-heading">Quick Add</strong>
@@ -231,6 +237,31 @@
       </fieldset>
       <div class="modal-actions"><button id="interview-form-cancel" class="button button-secondary" type="button">Cancel</button><button id="interview-save" class="button button-primary" type="submit">Save Interview</button></div>
     </form>
+  </dialog>
+  <dialog id="import-dialog" class="import-dialog" aria-labelledby="import-title" aria-describedby="import-description">
+    <div class="modal-heading"><h2 id="import-title">Import Applications</h2><button id="import-close" class="close-button" type="button" aria-label="Close import">×</button></div>
+    <p id="import-description" class="modal-description">Select source → Map columns → Preview → Confirm. Nothing is saved until you confirm. Limit: 1,000 rows and 2 MB.</p>
+    <p class="resource-help">Google Sheets: File → Download → Comma-separated values. Excel: Save As → CSV UTF-8. Or copy a range including its header row and paste below.</p>
+    <a id="import-template" href="{{ url_for('import_template') }}" download>Download Template</a>
+    <form id="import-source-form">
+      <fieldset id="import-fields">
+        <legend class="visually-hidden">Spreadsheet source and column mapping</legend>
+        <div class="form-field"><label for="import-format">Source</label><select id="import-format"><option value="csv">Upload CSV</option><option value="tsv">Paste from spreadsheet</option></select></div>
+        <div id="import-upload-field" class="form-field"><label for="import-file">UTF-8 CSV file (header row required)</label><input id="import-file" type="file" accept=".csv,text/csv"></div>
+        <div id="import-paste-field" class="form-field" hidden><label for="import-paste">Spreadsheet data, including headers</label><textarea id="import-paste" rows="7" placeholder="Paste copied spreadsheet cells here"></textarea></div>
+        <div id="import-mapping-section" hidden><h3>Map columns</h3><p class="resource-help">Company and position are required. Choose a source column for each field; unmapped source columns are ignored. Blank status/date use Applied and today’s local date.</p><div id="import-mapping" class="mapping-grid"></div></div>
+      </fieldset>
+      <button id="import-preview-button" class="button button-secondary" type="submit">Read &amp; Preview</button>
+    </form>
+    <p id="import-message" role="status" aria-live="polite"></p>
+    <p id="import-error" class="form-error" role="alert" tabindex="-1" hidden></p>
+    <section id="import-preview-section" aria-label="Import preview" hidden>
+      <p id="import-summary" class="resource-help"></p>
+      <label class="duplicate-choice"><input id="import-include-duplicates" type="checkbox"> Include potential duplicates (never overwrites existing applications)</label>
+      <p class="resource-help">Valid rows are selected by default except potential duplicates. Uncheck rows to skip them. Defaulted values are listed per row. Row numbers count spreadsheet records, including the header.</p>
+      <div class="table-container import-table" tabindex="0" role="region" aria-label="Normalized import preview, scroll to see all columns"><table><thead><tr><th>Select</th><th>Row</th><th>Company</th><th>Position</th><th>Status</th><th>Applied Date</th><th>Notes</th><th>Job Posting URL</th><th>Portal URL</th><th>Validation / Defaults</th></tr></thead><tbody id="import-preview-body"></tbody></table></div>
+    </section>
+    <div class="modal-actions"><button id="import-cancel" class="button button-secondary" type="button">Cancel</button><button id="import-confirm" class="button button-primary" type="button" disabled>Import Selected</button></div>
   </dialog>
 </body>
 </html>
