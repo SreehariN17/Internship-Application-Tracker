@@ -39,6 +39,11 @@ class Element {
   removeEventListener(type, handler) { if (this.listeners[type] === handler) delete this.listeners[type]; }
   focus() { this.focused = true; if (this.ownerDocument) this.ownerDocument.activeElement = this; }
   select() { this.selected = true; }
+  click() {
+    this.clicked = true;
+    if (this.tag === 'a' && this.download && this.ownerDocument) this.ownerDocument.downloads.push({href:this.href, filename:this.download});
+    return this.listeners.click?.({preventDefault() {}, stopPropagation() {}});
+  }
   contains(node) { return node === this || this.children.some(child => child.contains(node)); }
   reportValidity() { return true; }
   reset() {}
@@ -61,6 +66,8 @@ function statistics(counts = {}) {
 async function setup() {
   const elements = new Map();
   const document = {
+    body: new Element('body'),
+    downloads: [],
     getElementById(id) { if (!elements.has(id)) { const element = new Element(); element.ownerDocument = this; elements.set(id, element); } return elements.get(id); },
     createElement(tag) { const element = new Element(tag); element.ownerDocument = this; return element; },
     querySelector(selector) {
@@ -80,6 +87,10 @@ async function setup() {
     document.getElementById('quick-position').value = '';
   };
   for (const id of ['quick-company', 'quick-position', 'quick-add-submit', 'quick-add-error']) document.getElementById(id);
+  document.getElementById('import-source-form').reset = () => {
+    document.getElementById('import-file').files = [];
+    document.getElementById('import-paste').value = '';
+  };
   const application = { id: 7, company_name: 'Example', position: 'Intern', status: 'Applied', applied_date: '2026-11-29', notes: 'Keep notes',
     job_posting_url: 'https://example.com/job', application_portal_url: 'https://example.com/portal',
     email_links: [{ label: 'Invitation', url: 'https://example.com/email/1' }, { label: 'Recruiter', url: 'https://example.com/email/2' }] };
@@ -87,7 +98,7 @@ async function setup() {
   let records = [application];
   let failure = null;
   const calls = [];
-  const context = vm.createContext({ document, Date, Error, TypeError, URL,
+  const context = vm.createContext({ document, Date, Error, TypeError, URL, Blob, TextDecoder,
     FormData: class {
       get(name) {
         // Match the browser: disabled fieldsets are excluded from FormData.
@@ -111,6 +122,7 @@ async function setup() {
   run(fs.readFileSync('static/spreadsheet.js', 'utf8'));
   run(fs.readFileSync('static/script.js', 'utf8'));
   run(fs.readFileSync('static/management.js', 'utf8'));
+  run(fs.readFileSync('static/transfer.js', 'utf8'));
   await new Promise(resolve => setImmediate(resolve));
   return { run, elements, calls, document, application, setApplications(value) { records = value; }, setStatistics(value) { currentStatistics = value; }, setFailure(value) { failure = value; } };
 }

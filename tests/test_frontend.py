@@ -109,6 +109,22 @@ class FrontendTests(unittest.TestCase):
         self.assertIn('src="/static/script.js"', html)
         self.assertIn('src="/static/management.js"', html)
         self.assertIn('src="/static/spreadsheet.js"', html)
+        self.assertIn('src="/static/transfer.js"', html)
+
+    def test_import_export_controls(self):
+        parser = self.parse_dashboard()
+        self.assertEqual(parser.elements['import-dialog'][0], 'dialog')
+        self.assertEqual(parser.elements['open-import'][1]['aria-controls'], 'import-dialog')
+        self.assertEqual(parser.elements['import-file'][1]['type'], 'file')
+        self.assertEqual(parser.elements['import-paste'][0], 'textarea')
+        self.assertIn('import-mapping', parser.elements)
+        self.assertIn('import-preview-body', parser.elements)
+        self.assertIn('disabled', parser.elements['import-confirm'][1])
+        self.assertEqual([option['value'] for option in parser.select_options['export-scope']], ['view', 'all'])
+        self.assertEqual(len(parser.ids), len(set(parser.ids)))
+        response = self.client.get('/static/transfer.js')
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 200)
 
     def test_spreadsheet_controls_and_default_sort(self):
         elements = self.parse_dashboard().elements

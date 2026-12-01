@@ -6,11 +6,12 @@ from pathlib import Path
 import sqlite3
 
 import click
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
 from database import connect_db, init_db, migrate_resources, migrate_statuses
 from resource_links import RESOURCE_FIELDS, load_email_links, replace_email_links, validate_resources
+from spreadsheet_io import build_preview, csv_output, duplicate_key, existing_keys, local_date
 
 
 STATUSES = ("Applied", "Assessment", "Interview", "Offer", "Rejected", "Withdrawn")
@@ -43,6 +44,11 @@ def validated_body(partial=False):
         data = request.get_json()
     except (BadRequest, UnsupportedMediaType) as error:
         raise ValueError("Send a valid JSON object with Content-Type: application/json.") from error
+    return validate_application_data(data, partial)
+
+
+def validate_application_data(data, partial=False):
+    """Shared validation for normal API writes and normalized spreadsheet rows."""
     if not isinstance(data, dict) or not data:
         raise ValueError("Request body must be a non-empty JSON object.")
     fields = {"company_name", "position", "status", "applied_date", "notes"} | RESOURCE_FIELDS
@@ -135,6 +141,42 @@ def company_id_for(connection, name):
     return connection.execute("INSERT INTO companies (name) VALUES (?)", (name,)).lastrowid
 
 
+def insert_application(connection, data):
+    """Caller owns the transaction, including company reuse and resource writes."""
+    company_id = company_id_for(connection, data["company_name"])
+    cursor = connection.execute(
+        "INSERT INTO applications (company_id, position, status, applied_date, notes, "
+        "job_posting_url, application_portal_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (company_id, data["position"], data["status"], data["applied_date"], data.get("notes"),
+         data.get("job_posting_url"), data.get("application_portal_url")),
+    )
+    replace_email_links(connection, cursor.lastrowid, data.get("email_links", []))
+    return cursor.lastrowid
+
+
+def spreadsheet_json(allowed_fields):
+    # Allow JSON escaping overhead while enforcing the 2 MB source limit after decoding.
+    if request.content_length and request.content_length > 12 * 1024 * 1024 + 8192:
+        raise ValueError("Request too large. Spreadsheet input is limited to 2 MB.")
+    try:
+        data = request.get_json()
+    except (BadRequest, UnsupportedMediaType) as error:
+        raise ValueError("Send a valid JSON object with Content-Type: application/json.") from error
+    if not isinstance(data, dict) or set(data) - allowed_fields:
+        raise ValueError("Send a JSON object containing supported fields only.")
+    return data
+
+
+def spreadsheet_preview(connection, data):
+    return build_preview(connection, data.get("text"), data.get("format"), data.get("mapping"),
+                         data.get("local_date"), validate_application_data)
+
+
+def csv_response(applications, filename):
+    return Response(csv_output(applications), content_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 def create_app(test_config=None):
     """Create an app; tests can override the database path."""
     app = Flask(__name__, instance_relative_config=True)
@@ -213,17 +255,89 @@ def create_app(test_config=None):
         with connect_db(app.config["DATABASE"]) as connection:
             # Acquire the write lock before company lookup to prevent duplicate creation.
             connection.execute("BEGIN IMMEDIATE")
-            company_id = company_id_for(connection, data["company_name"])
-            cursor = connection.execute(
-                "INSERT INTO applications (company_id, position, status, applied_date, notes, "
-                "job_posting_url, application_portal_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (company_id, data["position"], data["status"], data["applied_date"], data.get("notes"),
-                 data.get("job_posting_url"), data.get("application_portal_url")),
-            )
-            replace_email_links(connection, cursor.lastrowid, data.get("email_links", []))
-            row = connection.execute(APPLICATION_SELECT + " WHERE a.id = ?", (cursor.lastrowid,)).fetchone()
+            application_id = insert_application(connection, data)
+            row = connection.execute(APPLICATION_SELECT + " WHERE a.id = ?", (application_id,)).fetchone()
             application = application_results(connection, [row])[0]
         return jsonify(application=application), 201, {"Location": f"/applications/{row['id']}"}
+
+    @app.post("/applications/import/preview")
+    def preview_import():
+        try:
+            data = spreadsheet_json({"text", "format", "mapping", "local_date"})
+            with connect_db(app.config["DATABASE"]) as connection:
+                preview = spreadsheet_preview(connection, data)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        return jsonify(preview)
+
+    @app.post("/applications/import")
+    def import_applications():
+        try:
+            data = spreadsheet_json({"text", "format", "mapping", "local_date", "selected_rows", "include_duplicates"})
+            selected = data.get("selected_rows")
+            include_duplicates = data.get("include_duplicates", False)
+            if (not isinstance(selected, list) or not selected or len(selected) > 1000 or
+                    any(type(number) is not int for number in selected) or len(set(selected)) != len(selected)):
+                raise ValueError("selected_rows must contain 1–1,000 distinct spreadsheet row numbers.")
+            if type(include_duplicates) is not bool:
+                raise ValueError("include_duplicates must be true or false.")
+            with connect_db(app.config["DATABASE"]) as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                preview = spreadsheet_preview(connection, data)  # Never trust a client's old preview.
+                by_number = {row["row"]: row for row in preview["rows"]}
+                if any(number not in by_number or not by_number[number]["valid"] for number in selected):
+                    raise ValueError("Select only valid rows from the current preview; preview again after correcting data.")
+                keys = existing_keys(connection)
+                imported_ids = []
+                duplicate_skipped = 0
+                for row in preview["rows"]:
+                    if row["row"] not in selected:
+                        continue
+                    key = duplicate_key(row["application"])
+                    if (row["duplicate"] or key in keys) and not include_duplicates:
+                        duplicate_skipped += 1
+                        continue
+                    imported_ids.append(insert_application(connection, row["application"]))
+                    keys.add(key)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        return jsonify(imported=len(imported_ids), skipped=len(preview["rows"]) - len(imported_ids),
+                       duplicate_skipped=duplicate_skipped, imported_ids=imported_ids), 201
+
+    @app.post("/applications/export")
+    def export_applications():
+        try:
+            data = spreadsheet_json({"application_ids", "local_date"})
+            today = local_date(data.get("local_date"))
+            ids = data.get("application_ids")
+            if ids is not None and (not isinstance(ids, list) or len(ids) > 10000 or
+                                    any(type(number) is not int for number in ids) or len(set(ids)) != len(ids)):
+                raise ValueError("application_ids must be up to 10,000 distinct integer IDs in export order.")
+            with connect_db(app.config["DATABASE"]) as connection:
+                rows = [application_json(row) for row in connection.execute(
+                    APPLICATION_SELECT + " ORDER BY a.applied_date DESC, a.id DESC"
+                ).fetchall()]
+            if ids is not None:
+                by_id = {row["id"]: row for row in rows}
+                if any(number not in by_id for number in ids):
+                    raise ValueError("An exported application no longer exists. Refresh the list and try again.")
+                rows = [by_id[number] for number in ids]
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        return csv_response(rows, f"scarlettrack-applications-{today}.csv")
+
+    @app.get("/applications/import/template")
+    def import_template():
+        try:
+            today = local_date(request.args.get("local_date", date.today().isoformat()))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        return csv_response([{"company_name": "Example Campus Robotics (Fictional)",
+                              "position": "Example Internship", "status": "Applied", "applied_date": today,
+                              "notes": "Fictional example: replace or remove before importing.",
+                              "job_posting_url": "https://example.com/jobs/example",
+                              "application_portal_url": "https://example.com/applications"}],
+                            "scarlettrack-import-template.csv")
 
     @app.patch("/applications/<int:application_id>")
     def update_application(application_id):
