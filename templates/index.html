@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if config.get('HOSTED_DEMO') %}<meta name="hosted-csrf-token" content="{{ hosted_csrf_token }}">{% endif %}
   <title>ScarletTrack | Internship Application Tracker</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script src="{{ url_for('static', filename='spreadsheet.js') }}" defer></script>
@@ -24,6 +25,9 @@
   </header>
 
   <main class="dashboard">
+    {% if config.get('HOSTED_DEMO') %}
+    <p class="demo-banner" role="status"><strong>Temporary hosted demonstration</strong> · Changes may be lost. Do not enter sensitive information. Authorized visitors share this database.</p>
+    {% endif %}
     {% if config.get('DEMO_MODE') %}
     <p class="demo-banner" role="status"><strong>Fictional demonstration</strong> · Temporary data only. Nothing here is a real application.</p>
     {% endif %}

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: scarlettrack-demo
+    runtime: python
+    plan: free
+    branch: feature/hosted-demo
+    autoDeployTrigger: 'off'
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --bind 0.0.0.0:$PORT hosted_demo:app
+    healthCheckPath: /health
+    envVars:
+      - key: HOSTED_DEMO_USERNAME
+        sync: false
+      - key: HOSTED_DEMO_PASSWORD
+        sync: false
+      - key: HOSTED_DEMO_SEED
+        value: 'false'

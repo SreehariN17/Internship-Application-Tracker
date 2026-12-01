@@ -1,3 +1,9 @@
+// Local pages have no token: their existing request behavior is unchanged.
+function csrfHeaders() {
+  const meta = document.querySelector('meta[name="hosted-csrf-token"]');
+  return meta ? {"X-CSRF-Token": meta.content} : {};
+}
+
 "use strict";
 
 const panel = document.getElementById("applications-panel");
@@ -461,7 +467,7 @@ async function submitApplication(event) {
   try {
     const response = await fetch(isEditing ? "/applications/" + editingId : "/applications", {
       method: isEditing ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...csrfHeaders() },
       body: JSON.stringify(changes),
     });
     if (!response.ok) {
