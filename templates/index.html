@@ -12,6 +12,7 @@
   <script src="{{ url_for('static', filename='insights.js') }}" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#applications-heading">Skip to applications</a>
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="{{ url_for('dashboard') }}" aria-label="ScarletTrack home">
@@ -23,6 +24,9 @@
   </header>
 
   <main class="dashboard">
+    {% if config.get('DEMO_MODE') %}
+    <p class="demo-banner" role="status"><strong>Fictional demonstration</strong> · Temporary data only. Nothing here is a real application.</p>
+    {% endif %}
     <header class="page-heading">
       <p class="eyebrow">YOUR NEXT CHAPTER</p>
       <h1>Your career dashboard</h1>
@@ -41,8 +45,8 @@
           <div class="summary-card"><span>Interviews</span><strong id="stat-interview">—</strong><small>Applications in Interview status, not scheduled interviews</small></div>
           <div class="summary-card"><span>Offers</span><strong id="stat-offer">—</strong><small>Applications in Offer status</small></div>
         </div>
-        <div class="breakdown-card">
-          <h2>Application status breakdown</h2>
+        <details class="breakdown-card">
+          <summary>Application status breakdown</summary>
           <p class="sort-label">All applications, across every stage</p>
           <div class="breakdown-grid">
             {% for status in ['Applied', 'Assessment', 'Interview', 'Offer', 'Rejected', 'Withdrawn'] %}
@@ -52,20 +56,28 @@
             </div>
             {% endfor %}
           </div>
-        </div>
+        </details>
       </div>
     </section>
 
-    <section id="upcoming-panel" class="applications-card upcoming-panel" aria-labelledby="upcoming-heading" aria-busy="true">
-      <div class="card-heading"><div><h2 id="upcoming-heading">Upcoming Interviews</h2><p class="sort-label">Your next five interviews · All applications, independent of filters</p></div></div>
+    <details id="upcoming-panel" class="applications-card upcoming-panel" aria-labelledby="upcoming-heading" aria-busy="true">
+      <summary class="upcoming-summary">
+        <span class="upcoming-header">
+          <span aria-hidden="true">📅</span>
+          <span id="upcoming-heading">Upcoming Interviews</span>
+          <span id="upcoming-count" class="upcoming-count">Loading…</span>
+          <span class="upcoming-chevron" aria-hidden="true">⌄</span>
+        </span>
+        <span id="upcoming-nearest" class="upcoming-nearest">Loading upcoming interviews…</span>
+      </summary>
       <p id="upcoming-message" class="panel-message" role="status">Loading upcoming interviews…</p>
       <ul id="upcoming-list" class="schedule-list" hidden></ul>
-    </section>
+    </details>
 
     <section class="applications-card" aria-labelledby="applications-heading" aria-busy="true" id="applications-panel">
       <div class="card-heading">
         <div>
-          <h2 id="applications-heading">Your applications</h2>
+          <h2 id="applications-heading" tabindex="-1">Your applications</h2>
           <p id="application-order-label" class="sort-label">Every opportunity, in one place · Newest first</p>
         </div>
         <div class="application-controls">

@@ -6,7 +6,6 @@ const importError = document.getElementById("import-error");
 const importConfirm = document.getElementById("import-confirm");
 const importIncludeDuplicates = document.getElementById("import-include-duplicates");
 let transferBusy = false;
-let importPreview = null;
 let importPayload = null;
 let importMapping = null;
 let importGeneration = 0;
@@ -25,7 +24,6 @@ function invalidateImport(resetMapping = false) {
   document.getElementById("import-message").textContent = "Source or mapping changed. Read & Preview again before importing.";
   if (resetMapping) {
     importMapping = null;
-    importPreview = null;
     document.getElementById("import-mapping-section").hidden = true;
   }
 }
@@ -62,7 +60,6 @@ async function openImportDialog() {
   importIncludeDuplicates.checked = false;
   importError.hidden = true;
   importMapping = null;
-  importPreview = null;
   importPayload = null;
   importGeneration += 1;
   document.getElementById("import-preview-section").hidden = true;
@@ -161,7 +158,6 @@ async function previewSpreadsheet(event) {
     if (importMapping !== null) payload.mapping = {...importMapping};
     const result = await managementRequest("/applications/import/preview", {method: "POST", body: JSON.stringify(payload)});
     if (generation !== importGeneration || !importDialog.open) return;
-    importPreview = result;
     importPayload = payload;
     renderImportMapping(result);
     importIncludeDuplicates.checked = false; // Every new preview starts with safe skip defaults.
