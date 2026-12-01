@@ -26,6 +26,7 @@ async function main() {
       return response({imported:1,skipped:2,imported_ids:[20]});
     }
     if (url === '/statistics') return response(statistics({Applied: imported ? 2 : 1}));
+    if (url.startsWith('/insights?')) return response({applications_this_week:imported?2:1,total_applications:imported?2:1,current_interview_percent:0,current_offer_percent:0,weekly_activity:[],suggestions:[]});
     if (url === '/interviews') return response({interviews:[]});
     return response({applications:url.includes('?')?[]: imported?[ui.application,{...ui.application,id:20,company_name:'Imported'}]:[ui.application]});
   });
@@ -89,6 +90,8 @@ async function main() {
   assert.equal(ui.elements.get('import-dialog').open, false);
   assert.equal(ui.elements.get('status-filter').value, 'Offer');
   assert.equal(ui.elements.get('application-search').value, 'some search');
+  assert.ok(ui.calls.slice(beforeImport).some(call=>call.url.startsWith('/insights?')));
+  assert.equal(ui.run('careerInsights.applications_this_week'),2);
   assert.ok(ui.calls.slice(beforeImport).some(call=>call.url === '/statistics'));
   assert.ok(ui.calls.slice(beforeImport).some(call=>call.url === '/interviews'));
   assert.match(ui.elements.get('success-notification').textContent, /hidden by active filters/);

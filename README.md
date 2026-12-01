@@ -987,3 +987,122 @@ is untouched. JavaScript automated tests use a DOM stand-in, not browser automat
    app; check order, quotes, Unicode, multiline notes, and apostrophe sanitization.
 7. Check keyboard focus, Escape/Cancel, mobile preview scrolling, and that a failed
    inline save prevents Import from opening without discarding the attempted value.
+
+## Career insights
+
+Expand **Career insights** below the application workspace to see a weekly goal,
+weekly activity, current-stage percentages, and **Needs your attention**. Insights
+always use all tracked applications, independently of search, status filters, or
+sorting. Application and interview saves/deletions, inline edits, Quick Add, and
+imports refresh insights. Retry reloads insights after a network failure without
+interrupting the table. Older responses cannot overwrite newer insight results.
+
+The weekly target defaults to 10. Set a whole number from 1 to 100; the preference
+is stored in this browser's localStorage, not in SQLite or another device. If
+browser storage is blocked it lasts only for this session. Progress uses actual
+`applied_date` values, including imported/backdated applications, rather than the
+number of records created this week. Future dates are excluded from activity.
+Weeks run Monday–Sunday; select 4, 6, or 8 weeks. Zero-count weeks remain visible;
+the current week is labeled in progress. Each chart bar has a text count and an
+accessible label. Interview/Offer percentages are **current status shares of all
+tracked applications**, not historical conversion or acceptance rates.
+
+Suggestions use transparent rules, in this order:
+
+- Interview preparation: today through seven calendar days ahead; elapsed timed
+  interviews and Rejected/Withdrawn applications are excluded. Existing date-only
+  interviews remain all-day dates; legacy naive times use America/New_York, and
+  explicit time offsets are respected. Timed dates are compared in the browser's
+  timezone. Dates/times use the same display helper as upcoming interviews.
+- Assessment: currently Assessment; review instructions or saved emails. There
+  are no inferred deadlines.
+- Follow-up: currently Applied and at least 14 calendar days old; oldest first.
+  “Consider following up” is a suggestion, not an overdue claim.
+
+Five suggestions appear initially; **Show more** expands the list. Their buttons
+open the existing application/resources or interview modal directly, even for
+rows hidden by filters, without changing those filters. No messages are sent.
+
+### Read-only insights API
+
+```sh
+curl 'http://127.0.0.1:5000/insights?local_date=2026-11-30&time_zone=America%2FNew_York'
+```
+
+Both query parameters are optional. `local_date` must be ISO `YYYY-MM-DD` (years
+0002–9998); `time_zone` must be a valid IANA timezone. Defaults are today's date in
+America/New_York. The browser supplies its own date/timezone. Invalid inputs
+return HTTP 400 with a JSON `error`. The response contains:
+
+```json
+{
+  "local_date": "2026-11-30",
+  "total_applications": 0,
+  "applications_this_week": 0,
+  "by_status": {"Applied": 0, "Assessment": 0, "Interview": 0, "Offer": 0, "Rejected": 0, "Withdrawn": 0},
+  "current_interview_percent": 0,
+  "current_offer_percent": 0,
+  "weekly_activity": [{"week_start": "2026-10-12", "week_end": "2026-10-18", "count": 0, "current": false}],
+  "suggestions": []
+}
+```
+
+The example abbreviates `weekly_activity`: real responses always contain eight
+weeks, oldest first. Suggestions include `kind`, `application_id`, company and
+position; follow-ups add `days_since_applying`; interview suggestions include
+existing interview fields and normalized schedule metadata. The endpoint uses
+two batch JOIN queries and makes no database changes. No migration is needed.
+`career_insights.py` holds calculations; `static/insights.js` renders them and
+handles the browser-local goal.
+
+Career resource links were checked against official Rutgers pages on November
+30, 2026: [Handshake access](https://careers.rutgers.edu/students-and-alumni/onlinetools),
+[Career Exploration and Success](https://careers.rutgers.edu/), and
+[career fairs](https://careers.rutgers.edu/career-fairs). Handshake opens Rutgers'
+affiliated authentication page; login is handled externally. ScarletTrack does
+not authenticate, scrape, sync, or imply official Rutgers affiliation.
+
+### Checking career insights
+
+Run `.venv/bin/python -m unittest discover -s tests -v` and
+`node tests/test_insights_ui.js` alongside the four existing JavaScript suites.
+JavaScript tests use a DOM stand-in; perform these browser checks on a disposable
+test database, not personal records:
+
+1. Open the dashboard, expand Career insights, and check the empty state and zero
+   activity. Set a goal; refresh and confirm it persists. Reject 0, 101, fractions,
+   and empty input. Check remaining/reached/exceeded messages.
+2. Add applications dated this week, last week, and in the future. Check week
+   totals, the current-week label, and 4/6/8-week choices. Try a Sunday/Monday
+   boundary and applied-date inline edits.
+3. Add Applied records 13 and 14 days old, an Assessment, and interviews today,
+   seven days ahead, and eight days ahead. Check suggestion eligibility/order;
+   elapsed interview times and Rejected/Withdrawn interviews must be excluded.
+4. Activate search/status filters. Insights and statistics must remain global.
+   Open a suggestion hidden by filters; check its existing resources/interviews,
+   cancel, and confirm filters remain unchanged.
+5. Create, edit, import, and delete disposable records and interviews. Check that
+   insights refresh; existing resource links and interview deletion restrictions
+   remain intact. Try Show more, keyboard navigation, and narrow/mobile widths.
+6. Simulate an offline insights request in browser developer tools, then Retry.
+   The application table must remain usable. Verify no console errors.
+
+To launch a disposable dashboard for those manual checks without touching
+`instance/tracker.db`, stop any existing development server, then run:
+
+```sh
+.venv/bin/python - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from app import create_app
+from database import init_db
+
+with TemporaryDirectory() as directory:
+    database = Path(directory) / "demo.db"
+    init_db(database)
+    create_app({"DATABASE": str(database)}).run(use_reloader=False)
+PY
+```
+
+Open `http://127.0.0.1:5000/`. Records entered here are temporary and disappear
+when this server exits. No migrations or new dependencies are needed for Task 9C.

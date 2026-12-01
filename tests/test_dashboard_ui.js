@@ -98,7 +98,9 @@ async function setup() {
   let records = [application];
   let failure = null;
   const calls = [];
-  const context = vm.createContext({ document, Date, Error, TypeError, URL, Blob, TextDecoder,
+  const storage = new Map();
+  const context = vm.createContext({ document, Date, Error, TypeError, URL, URLSearchParams, Intl, Blob, TextDecoder,
+    localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)},
     FormData: class {
       get(name) {
         // Match the browser: disabled fieldsets are excluded from FormData.
@@ -113,7 +115,7 @@ async function setup() {
       if (options.method === 'PATCH') Object.assign(application, JSON.parse(options.body));
       const requested = new URL(url, 'http://localhost');
       const status = requested.searchParams.get('status');
-      const body = url === '/interviews' ? {interviews: []} : url === '/statistics' ? currentStatistics : url === '/applications/7' ? { application }
+      const body = url.startsWith('/insights?') ? {applications_this_week: 1, total_applications: records.length, current_interview_percent: 0, current_offer_percent: 0, weekly_activity: Array.from({length:8}, (_,index) => ({week_start:'2026-11-23', count:index === 7 ? 1 : 0, current:index === 7})), suggestions:[]} : url === '/interviews' ? {interviews: []} : url === '/statistics' ? currentStatistics : url === '/applications/7' ? { application }
         : { applications: status ? records.filter(record => record.status === status) : records };
       return { ok: true, json: async () => body };
     },
@@ -123,8 +125,9 @@ async function setup() {
   run(fs.readFileSync('static/script.js', 'utf8'));
   run(fs.readFileSync('static/management.js', 'utf8'));
   run(fs.readFileSync('static/transfer.js', 'utf8'));
+  run(fs.readFileSync('static/insights.js', 'utf8'));
   await new Promise(resolve => setImmediate(resolve));
-  return { run, elements, calls, document, application, setApplications(value) { records = value; }, setStatistics(value) { currentStatistics = value; }, setFailure(value) { failure = value; } };
+  return { run, elements, calls, document, application, storage, setApplications(value) { records = value; }, setStatistics(value) { currentStatistics = value; }, setFailure(value) { failure = value; } };
 }
 
 async function main() {
@@ -147,7 +150,7 @@ async function main() {
   ui.elements.get('status').value = 'Interview';
   const callsBeforeSave = ui.calls.length;
   await ui.run('submitApplication({preventDefault(){}})');
-  const afterSave = ui.calls.slice(callsBeforeSave);
+  const afterSave = ui.calls.slice(callsBeforeSave).filter(call => !call.url.startsWith('/insights?'));
   assert.deepEqual(afterSave.map(call => [call.url, call.method || 'GET']), [
     ['/applications/7', 'PATCH'], ['/applications', 'GET'], ['/statistics', 'GET'], ['/interviews', 'GET'],
   ]);
@@ -227,7 +230,7 @@ async function main() {
   ui.elements.get('position').value = 'New Internship';
   const beforeCreate = ui.calls.length;
   await ui.run('submitApplication({preventDefault(){}})');
-  assert.deepEqual(ui.calls.slice(beforeCreate).map(call => [call.url, call.method || 'GET']), [
+  assert.deepEqual(ui.calls.slice(beforeCreate).filter(call => !call.url.startsWith('/insights?')).map(call => [call.url, call.method || 'GET']), [
     ['/applications', 'POST'], ['/applications', 'GET'], ['/statistics', 'GET'], ['/interviews', 'GET'],
   ]);
 
@@ -355,8 +358,8 @@ async function testSearchAndFilters() {
   await saved.run('submitApplication({preventDefault(){}})');
   assert.equal(saved.elements.get('status-filter').value, 'Applied');
   assert.equal(saved.elements.get('application-search').value, ' exAMPle ');
-  assert.equal(saved.calls.at(-2).url, '/statistics');
-  assert.equal(saved.calls.at(-1).url, '/interviews');
+  assert.equal(saved.calls.at(-3).url, '/statistics');
+  assert.equal(saved.calls.at(-2).url, '/interviews');
 
   // Old responses (including failures) cannot replace the latest selected status.
   const race = await setup();

@@ -234,3 +234,22 @@ textarea.inline-input { resize: vertical; min-height: 75px; }
   .mapping-grid { grid-template-columns: 1fr; }
   #export-applications { width: 100%; }
 }
+
+/* Secondary, collapsible insights keep the application workspace primary. */
+.career-insights { margin-top: 1.5rem; padding: 1.25rem; background: #fff; border: 1px solid #e1e5eb; border-radius: 16px; }
+.career-insights summary { cursor: pointer; color: #172033; font-weight: 700; }
+.career-insights summary span { font-weight: 400; font-size: .85rem; margin-left: .5rem; }
+.career-insights p { font-size: .875rem; line-height: 1.5; }
+.insights-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 1rem; }
+.insights-grid h2 { font-size: 1.1rem; }
+.goal-form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.goal-form input { width: 5rem; }
+.career-insights progress { accent-color: #cc0033; width: 100%; }
+.activity-chart, .attention-list { padding: 0; list-style: none; }
+.activity-row { display: grid; grid-template-columns: minmax(0, 1.7fr) 1fr 2rem; align-items: center; gap: .5rem; margin: .6rem 0; font-size: .8rem; }
+.current-week { font-weight: 700; }
+.attention-list li { padding: .85rem 0; border-bottom: 1px solid #e1e5eb; overflow-wrap: anywhere; }
+.career-resources { display: flex; flex-wrap: wrap; gap: .75rem 1rem; margin-top: 1rem; font-size: .85rem; }
+.career-resources a { color: #a30029; }
+#goal-error { color: #a30029; }
+@media (max-width: 700px) { .insights-grid { grid-template-columns: 1fr; gap: 1rem; } .career-insights summary span { display: block; margin: .4rem 0; } }

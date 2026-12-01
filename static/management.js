@@ -53,7 +53,7 @@ function openApplicationDeleteDialog(application, trigger) {
     success: "Application deleted successfully.",
     remove: () => managementRequest("/applications/" + application.id, { method: "DELETE" }),
     refresh: async () => {
-      await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews()]);
+      await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews(), loadInsights()]);
       addButton.focus();
     },
   }, trigger);
@@ -224,7 +224,7 @@ async function loadApplicationInterviews() {
             remove: () => managementRequest("/applications/" + applicationId + "/interviews/" + interview.id, { method: "DELETE" }),
             refresh: async () => {
               interviewForm.hidden = true;
-              await Promise.all([loadApplicationInterviews(), loadUpcomingInterviews()]);
+              await Promise.all([loadApplicationInterviews(), loadUpcomingInterviews(), loadInsights()]);
               document.getElementById("interview-add").focus();
             },
           }, button);
@@ -330,7 +330,7 @@ async function saveInterview(event) {
   }
   interviewForm.hidden = true;
   managementNotification("Interview saved successfully. Application status was not changed.");
-  await Promise.all([loadApplicationInterviews(), loadUpcomingInterviews()]);
+  await Promise.all([loadApplicationInterviews(), loadUpcomingInterviews(), loadInsights()]);
   document.getElementById("interview-add").focus();
 }
 

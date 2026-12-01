@@ -198,7 +198,7 @@ async function commitSpreadsheetImport() {
   importPayload = null;
   document.getElementById("import-source-form").reset();
   managementNotification("Imported " + result.imported + " applications; skipped " + result.skipped + ".");
-  await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews()]);
+  await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews(), loadInsights()]);
   if (applicationsState !== "error") {
     const visible = new Set(Array.from(tableBody.children, row => Number(row.dataset.applicationId)));
     const hidden = result.imported_ids.filter(id => !visible.has(id)).length;

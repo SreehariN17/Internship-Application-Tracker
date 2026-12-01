@@ -38,6 +38,7 @@ async function testEveryField() {
     assert.equal(ui.calls.filter(call => call.url === '/applications' && !call.method).length, 1);
     if (field === 'status') assert.equal(ui.calls.filter(call => call.url === '/statistics').length, 2);
     if (['company_name', 'position'].includes(field)) assert.equal(ui.calls.filter(call => call.url === '/interviews').length, 2);
+    assert.equal(ui.calls.filter(call => call.url.startsWith('/insights?')).length, 2);
     assert.notEqual(rawOriginal, value);
   }
 }
@@ -171,9 +172,10 @@ async function testQuickAdd() {
   await ui.run('quickAddApplication({preventDefault(){}})');
   const post = ui.calls.find(call => call.method === 'POST');
   assert.deepEqual(JSON.parse(post.body), {company_name: 'Quick Co', position: 'Intern', status: 'Applied', applied_date: ui.run('todayLocalDate()')});
+  assert.equal(ui.calls.filter(call => call.url.startsWith('/insights?')).length, 2);
   assert.equal(ui.elements.get('quick-company').value, '');
   assert.equal(ui.elements.get('quick-position').value, '');
-  assert.deepEqual(ui.calls.slice(-3).map(call => call.url), ['/applications', '/statistics', '/interviews']);
+  assert.deepEqual(ui.calls.filter(call => !call.url.startsWith('/insights?')).slice(-3).map(call => call.url), ['/applications', '/statistics', '/interviews']);
   const failing = await setup();
   failing.elements.get('quick-company').value = 'Preserved';
   failing.elements.get('quick-position').value = 'Role';
