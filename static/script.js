@@ -7,8 +7,10 @@ let statisticsRequest = 0;
 const searchInput = document.getElementById("application-search");
 const statusFilter = document.getElementById("status-filter");
 let retrievedApplications = [];
+let allApplications = [];
 let totalApplications = 0;
 let applicationsState = "loading";
+let loadedStatus = "";
 const statusClasses = {
   Applied: "status-applied",
   Assessment: "status-assessment",
@@ -114,6 +116,8 @@ function createResourcesCell(application) {
 
 function createApplicationRow(application) {
   const row = document.createElement("tr");
+  row.dataset.applicationId = application.id;
+  row.applicationSnapshot = JSON.stringify(application);
   const statusCell = document.createElement("td");
   const badge = document.createElement("span");
   badge.classList.add("status-badge");
@@ -132,6 +136,9 @@ function createApplicationRow(application) {
     createResourcesCell(application),
     createEditCell(application),
   );
+  for (const [index, field] of ["company_name", "position", "status", "applied_date", "notes"].entries()) {
+    makeEditableCell(row.children[index], application, field);
+  }
   return row;
 }
 
@@ -146,7 +153,9 @@ function createEditCell(application) {
   button.setAttribute("aria-label", "Edit application for " + application.company_name);
   button.setAttribute("aria-haspopup", "dialog");
   button.setAttribute("aria-controls", "application-dialog");
-  button.addEventListener("click", () => openEditDialog(application.id, button));
+  button.addEventListener("click", async () => {
+    if (await finishInlineEditing()) openEditDialog(application.id, button);
+  });
   cell.append(button);
   for (const action of ["Interviews", "Delete"]) {
     const control = document.createElement("button");
@@ -156,18 +165,30 @@ function createEditCell(application) {
     control.setAttribute("aria-label", action + " for " + application.company_name + " — " + application.position);
     control.setAttribute("aria-haspopup", "dialog");
     control.setAttribute("aria-controls", action === "Delete" ? "confirmation-dialog" : "interview-dialog");
-    control.addEventListener("click", () => action === "Delete"
-      ? openApplicationDeleteDialog(application, control) : openInterviewManager(application, control));
+    control.addEventListener("click", async () => {
+      if (!await finishInlineEditing()) return;
+      const current = allApplications.find(row => row.id === application.id) ?? application;
+      if (action === "Delete") openApplicationDeleteDialog(current, control);
+      else openInterviewManager(current, control);
+    });
     cell.append(control);
   }
   return cell;
 }
 
 function renderApplications(applications) {
-  tableBody.replaceChildren();
-  // Append in API order; the backend already sorts applications.
-  for (const application of applications) {
-    tableBody.append(createApplicationRow(application));
+  if (activeCellEditor) return; // A refresh must never destroy an unsaved editor.
+  const existing = new Map(Array.from(tableBody.children, row => [Number(row.dataset.applicationId), row]));
+  const desired = applications.map(application => {
+    const row = existing.get(application.id);
+    return row?.applicationSnapshot === JSON.stringify(application) ? row : createApplicationRow(application);
+  });
+  // Reuse unchanged rows, including expanded resource panels. Only changed rows rebuild.
+  for (const row of Array.from(tableBody.children)) {
+    if (!desired.includes(row)) row.remove();
+  }
+  for (const [index, row] of desired.entries()) {
+    if (tableBody.children[index] !== row) tableBody.insertBefore(row, tableBody.children[index] ?? null);
   }
   document.getElementById("results-count").textContent = "Showing " + applications.length + " of " + totalApplications + " applications";
   showState(applications.length ? "ready" : totalApplications ? "no-matches" : "empty");
@@ -180,7 +201,7 @@ function applySearch() {
   const matches = retrievedApplications.filter(application =>
     application.company_name.toLowerCase().includes(term) || application.position.toLowerCase().includes(term)
   );
-  renderApplications(matches);
+  renderApplications(sortApplications(matches));
 }
 
 async function fetchApplications(url) {
@@ -203,6 +224,8 @@ async function loadApplications() {
     ]);
     if (requestNumber !== applicationsRequest) return;
     totalApplications = all.length;
+    allApplications = all;
+    loadedStatus = status;
     retrievedApplications = filtered ?? all;
     applicationsState = "ready";
     applySearch();
@@ -462,14 +485,16 @@ async function submitApplication(event) {
   await Promise.all([loadApplications(), loadStatistics(), loadUpcomingInterviews()]);
   // The table refresh replaces its Edit buttons; restore focus to the new one.
   if (isEditing && !dialog.open) {
-    document.querySelector('[data-application-id="' + savedId + '"]')?.focus();
+    document.querySelector('.edit-application[data-application-id="' + savedId + '"]')?.focus();
   }
 }
 
 addEmailButton.addEventListener("click", () => addEmailRow());
 // Reveal invalid optional inputs even when their details section is collapsed.
 resourceFields.addEventListener("invalid", () => { resourceFields.open = true; }, true);
-addButton.addEventListener("click", openApplicationDialog);
+addButton.addEventListener("click", async () => {
+  if (await finishInlineEditing()) openApplicationDialog();
+});
 cancelButton.addEventListener("click", closeApplicationDialog);
 closeButton.addEventListener("click", closeApplicationDialog);
 dialog.addEventListener("cancel", event => {
@@ -482,9 +507,16 @@ dialog.addEventListener("close", () => {
   else addButton.focus();
 });
 form.addEventListener("submit", submitApplication);
-searchInput.addEventListener("input", applySearch);
-statusFilter.addEventListener("change", loadApplications);
-document.getElementById("clear-filters").addEventListener("click", () => {
+searchInput.addEventListener("input", async () => {
+  if (activeCellEditor && !await finishInlineEditing()) return;
+  applySearch();
+});
+statusFilter.addEventListener("change", async () => {
+  if (await finishInlineEditing()) await loadApplications();
+  else statusFilter.value = loadedStatus;
+});
+document.getElementById("clear-filters").addEventListener("click", async () => {
+  if (!await finishInlineEditing()) return;
   searchInput.value = "";
   statusFilter.value = "";
   loadApplications();

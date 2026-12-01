@@ -108,6 +108,23 @@ class FrontendTests(unittest.TestCase):
         self.assertIn('href="/static/style.css"', html)
         self.assertIn('src="/static/script.js"', html)
         self.assertIn('src="/static/management.js"', html)
+        self.assertIn('src="/static/spreadsheet.js"', html)
+
+    def test_spreadsheet_controls_and_default_sort(self):
+        elements = self.parse_dashboard().elements
+        self.assertEqual(elements['quick-add-form'][0], 'form')
+        for field in ('quick-company', 'quick-position'):
+            self.assertIn('required', elements[field][1])
+        self.assertEqual(elements['quick-add-submit'][1]['type'], 'submit')
+        for field in ('company_name', 'position', 'status', 'applied_date'):
+            self.assertEqual(elements['sort-' + field][0], 'button')
+            self.assertEqual(elements['sort-header-' + field][1]['aria-sort'],
+                             'descending' if field == 'applied_date' else 'none')
+        self.assertIn('inline-feedback', elements)
+        self.assertIn('inline-help', elements)
+        response = self.client.get('/static/spreadsheet.js')
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 200)
 
     def test_interview_and_delete_dialogs(self):
         parser = self.parse_dashboard()

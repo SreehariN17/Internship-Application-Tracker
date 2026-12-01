@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ScarletTrack | Internship Application Tracker</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='spreadsheet.js') }}" defer></script>
   <script src="{{ url_for('static', filename='script.js') }}" defer></script>
   <script src="{{ url_for('static', filename='management.js') }}" defer></script>
 </head>
@@ -63,7 +64,7 @@
       <div class="card-heading">
         <div>
           <h2 id="applications-heading">Your applications</h2>
-          <p class="sort-label">Every opportunity, in one place · Newest first</p>
+          <p id="application-order-label" class="sort-label">Every opportunity, in one place · Newest first</p>
         </div>
         <button id="add-application" class="button button-primary" type="button" aria-haspopup="dialog" aria-controls="application-dialog">
           <span aria-hidden="true">＋</span> Add Application
@@ -86,6 +87,16 @@
         </div>
         <button id="clear-filters" class="button button-secondary" type="button">Clear Filters</button>
       </div>
+      <form id="quick-add-form" class="quick-add-form" aria-labelledby="quick-add-heading">
+        <strong id="quick-add-heading">Quick Add</strong>
+        <span class="quick-add-hint">Applied · Today</span>
+        <div class="quick-add-field"><label for="quick-company" class="visually-hidden">Company name</label><input id="quick-company" type="text" placeholder="Company name" required></div>
+        <div class="quick-add-field"><label for="quick-position" class="visually-hidden">Position</label><input id="quick-position" type="text" placeholder="Position" required></div>
+        <button id="quick-add-submit" class="button button-primary" type="submit">Add</button>
+      </form>
+      <p id="quick-add-error" class="form-error quick-add-error" role="alert" hidden></p>
+      <p id="inline-help" class="table-help">Select a cell to edit · Enter saves · Shift+Enter adds a notes line · Tab saves and moves · Escape cancels</p>
+      <p id="inline-feedback" class="table-help" role="status" aria-live="polite"></p>
       <p id="results-count" class="results-count" role="status" aria-live="polite" hidden></p>
 
       <div id="loading-state" class="state" role="status">
@@ -105,13 +116,13 @@
 
       <div id="table-container" class="table-container" role="region" aria-label="Applications table; scroll horizontally on small screens" tabindex="0" hidden>
         <table>
-          <caption class="visually-hidden">Internship applications, ordered by applied date from newest to oldest.</caption>
+          <caption id="application-table-caption" class="visually-hidden">Internship applications, ordered by applied date from newest to oldest.</caption>
           <thead>
             <tr>
-              <th scope="col">Company</th>
-              <th scope="col">Position</th>
-              <th scope="col">Status</th>
-              <th scope="col">Applied Date</th>
+              <th id="sort-header-company_name" scope="col" aria-sort="none"><button id="sort-company_name" class="sort-button" type="button">Company <span id="sort-indicator-company_name" aria-hidden="true"></span></button></th>
+              <th id="sort-header-position" scope="col" aria-sort="none"><button id="sort-position" class="sort-button" type="button">Position <span id="sort-indicator-position" aria-hidden="true"></span></button></th>
+              <th id="sort-header-status" scope="col" aria-sort="none"><button id="sort-status" class="sort-button" type="button">Status <span id="sort-indicator-status" aria-hidden="true"></span></button></th>
+              <th id="sort-header-applied_date" scope="col" aria-sort="descending"><button id="sort-applied_date" class="sort-button" type="button">Applied Date <span id="sort-indicator-applied_date" aria-hidden="true">↓</span></button></th>
               <th scope="col">Notes</th>
               <th scope="col">Resources</th>
               <th scope="col">Actions</th>

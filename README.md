@@ -30,7 +30,8 @@ The form sends JSON to `POST /applications`, then reloads `GET /applications`
 after a successful save. Failed requests leave your inputs in place and show
 an error. Submission is disabled while saving to prevent duplicate requests.
 JavaScript fetches `GET /applications`, reads its `applications` array, and
-renders rows with `textContent` in the order returned by the API. Null notes
+renders rows safely with `textContent`, newest-first by default or in the selected
+column sort order. Null notes
 appear as an em dash. Loading, empty, and failed-request messages are included.
 On small screens, scroll the table horizontally to view all columns.
 
@@ -44,7 +45,7 @@ it does not send search text to the server.
 Choose **Application status** to narrow the list using the existing
 `GET /applications?status=...` API. All Statuses is the default; all six statuses
 are available. Search and status combine: a row must match both. Matching rows
-keep the newest-first order supplied by the API.
+keep the selected column sort order (newest applied date first by default).
 
 **Clear Filters** resets both controls. **Showing X of Y applications** reports
 the displayed count against the total before either filter. A separate unfiltered
@@ -72,7 +73,73 @@ Manual checks:
    must win. Simulate a failed application request; the error must not appear as
    an empty database or no-match result. Check narrow/mobile widths and labels.
 
-### Editing and live statistics
+### Spreadsheet-style editing and Quick Add
+
+Select a Company, Position, Status, Applied Date, or Notes cell to edit it in
+place. Text inputs, a status dropdown, a date picker, and a multiline notes editor
+appear only while editing. Tab to a cell and press Enter, Space, or F2 to activate
+it using the keyboard. Resource links and action buttons stay separate from cell
+editing. Only one cell editor is active at a time.
+
+| Key or action | Behavior |
+| --- | --- |
+| Enter | Save the changed field and return focus to its cell. |
+| Tab / Shift+Tab | Save and activate the next / previous editable cell. |
+| Shift+Enter in Notes | Insert a new line. |
+| Escape / Cancel | Discard the active edit and restore its original value. |
+| Click outside | Save; internal Save/Cancel clicks do not send duplicate requests. |
+| Retry / Enter after an error | Retry the retained attempted value. |
+
+Inline saves send just one field to `PATCH /applications/<id>`. Unchanged values
+send no request. Saving/Saved feedback distinguishes pending and completed writes.
+Failures retain the attempted value and show an error, with Retry and Cancel
+available; no failed change is presented as saved. Finish or cancel an edit before
+switching to another cell, sorting, or opening a dialog. Basic edits leave resource
+links and interview relationships intact.
+
+Saved values update the cached application and rebuild only its changed row;
+unchanged rows and their expanded resource panels are reused. Status saves refresh
+global statistics; company/position saves refresh upcoming descriptions. Search
+and status filters are reapplied after saving. If the row no longer matches, it
+disappears only after the save succeeds; keyboard navigation moves to a surviving
+neighbor or back to Search. Filtering and sorting never change global statistics.
+
+Click Company, Position, Status, or Applied Date headers to toggle ascending and
+descending sort. Text and status sorts are alphabetical and ignore capitalization;
+dates sort chronologically. Equal values use higher application ID first. Arrows
+and `aria-sort` expose the selected order. Sort selection survives search, status
+filters, adds, edits, deletion, and refreshes during this page session. A page
+reload restores newest applied date first. Clear Filters does not reset sorting.
+
+**Quick Add** creates an application using only company and position. Press Enter
+in either field or select Add. Status defaults to Applied and the date to today
+in the device's local timezone. Empty/whitespace-only values are rejected. Inputs
+are disabled during saving, retained on failure, and reset on success. The list,
+statistics, and upcoming interviews refresh while keeping selected filters/sort.
+The full Add Application and Edit dialogs remain available for detailed notes,
+multiple fields, and resource links.
+
+Manual checks (use the temporary server under Management testing to avoid changing
+your regular database):
+
+1. Edit each of the five fields. Check Enter, outside-click save, Escape, and
+   unchanged values. Use Shift+Enter to add a notes line, then Enter to save it.
+2. Use Tab/Shift+Tab across cells, including row boundaries. Confirm one active
+   editor and visible focus. Edit status or company so a row stops matching a
+   filter/search; verify it disappears only after successful saving.
+3. Throttle the network and press Enter while clicking outside: expect one PATCH
+   containing only the changed field. Go offline, attempt a save, and verify the
+   value remains with Retry/Cancel controls. Restore connectivity and retry.
+4. Sort every supported column in both directions, combine with search/status,
+   and add/edit/delete an application. Confirm sorting persists and statistics
+   remain global. Check that resource links and interview controls still work.
+5. Quick Add using Enter; check Applied/today defaults, reset on success, retained
+   values on failure, and one POST for repeated submissions. Confirm the full
+   Add/Edit dialogs still prepopulate and preserve resources.
+6. Check mobile horizontal scrolling, date/select editors, notes height, touch
+   Save/Cancel controls, and sticky headers.
+
+### Editing dialogs and live statistics
 
 Use the **Edit** button on an application row to open the same accessible dialog
 used for adding applications. The dashboard first loads the current application
@@ -144,6 +211,8 @@ is running; it does not check the database. Application CRUD routes are describe
 | `templates/index.html` | Dashboard page with the applications table and loading, empty, and error states. |
 | `static/style.css` | Light dashboard styling, distinct status colors, and a responsive table container. |
 | `static/script.js` | Fetches `/applications` and safely displays its JSON data using `textContent`. |
+| `static/spreadsheet.js` | Inline editors, keyboard navigation, column sorting, and Quick Add using existing APIs. |
+| `tests/test_spreadsheet_ui.js` | Spreadsheet behavior checks using the shared dependency-free DOM stand-in. |
 | `static/management.js` | Application deletion, interview management dialogs, and the global upcoming schedule. |
 | `tests/test_interview_management.py` | Interview ownership, validation, chronological ordering, and protected application deletion. |
 | `tests/test_management_ui.js` | Management behavior checks with the existing DOM stand-in. |
@@ -675,6 +744,7 @@ company name and position, chronologically ordered. List filters are not applied
 python -m unittest discover -s tests -v
 node tests/test_dashboard_ui.js
 node tests/test_management_ui.js
+node tests/test_spreadsheet_ui.js
 ```
 
 All Python writes use temporary databases. JavaScript suites use a DOM stand-in,

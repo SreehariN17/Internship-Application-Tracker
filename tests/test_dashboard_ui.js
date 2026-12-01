@@ -7,6 +7,8 @@ const vm = require('node:vm');
 class Element {
   constructor(tag = 'div') {
     this.tag = tag;
+    this.tagName = tag.toUpperCase();
+    this.className = '';
     this.children = [];
     this.value = '';
     this.textContent = '';
@@ -17,18 +19,32 @@ class Element {
     this.dataset = {};
     this.listeners = {};
     this.attributes = {};
-    this.classList = { add() {} };
+    this.classList = {
+      add: (...names) => { this.className = [...new Set([...this.className.split(' ').filter(Boolean), ...names])].join(' '); },
+      remove: name => { this.className = this.className.split(' ').filter(value => value !== name).join(' '); },
+    };
   }
-  append(...children) { children.forEach(child => { child.parent = this; this.children.push(child); }); }
-  replaceChildren() { this.children = []; }
+  get childNodes() { return this.children; }
+  append(...children) { children.forEach(child => this.insertBefore(child, null)); }
+  insertBefore(child, reference) {
+    if (child.parent) child.parent.children = child.parent.children.filter(item => item !== child);
+    const index = reference ? this.children.indexOf(reference) : this.children.length;
+    this.children.splice(index, 0, child);
+    child.parent = this;
+    child.isConnected = true;
+  }
+  replaceChildren(...children) { this.children.forEach(child => { child.parent = null; child.isConnected = false; }); this.children = []; this.append(...children); }
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(type, handler) { this.listeners[type] = handler; }
-  focus() { this.focused = true; }
+  removeEventListener(type, handler) { if (this.listeners[type] === handler) delete this.listeners[type]; }
+  focus() { this.focused = true; if (this.ownerDocument) this.ownerDocument.activeElement = this; }
+  select() { this.selected = true; }
+  contains(node) { return node === this || this.children.some(child => child.contains(node)); }
   reportValidity() { return true; }
   reset() {}
   showModal() { this.open = true; }
   close() { this.open = false; this.listeners.close?.(); }
-  remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; this.isConnected = false; }
   querySelectorAll(selector) {
     const matches = child => selector.startsWith('.') ? (child.className || '').split(' ').includes(selector.slice(1)) : child.tag === selector;
     return this.children.flatMap(child => [...(matches(child) ? [child] : []), ...child.querySelectorAll(selector)]);
@@ -45,9 +61,13 @@ function statistics(counts = {}) {
 async function setup() {
   const elements = new Map();
   const document = {
-    getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
-    createElement(tag) { return new Element(tag); },
-    querySelector() { return null; },
+    getElementById(id) { if (!elements.has(id)) { const element = new Element(); element.ownerDocument = this; elements.set(id, element); } return elements.get(id); },
+    createElement(tag) { const element = new Element(tag); element.ownerDocument = this; return element; },
+    querySelector(selector) {
+      const match = selector.match(/^\.edit-application\[data-application-id="(\d+)"\]$/);
+      return match ? this.getElementById('applications-body').querySelectorAll('.edit-application')
+        .find(button => Number(button.dataset.applicationId) === Number(match[1])) ?? null : null;
+    },
   };
   document.getElementById('application-form').reset = () => {
     for (const id of ['company-name', 'position', 'notes', 'applied-date', 'job-posting-url', 'application-portal-url']) {
@@ -55,6 +75,11 @@ async function setup() {
     }
     document.getElementById('status').value = 'Applied';
   };
+  document.getElementById('quick-add-form').reset = () => {
+    document.getElementById('quick-company').value = '';
+    document.getElementById('quick-position').value = '';
+  };
+  for (const id of ['quick-company', 'quick-position', 'quick-add-submit', 'quick-add-error']) document.getElementById(id);
   const application = { id: 7, company_name: 'Example', position: 'Intern', status: 'Applied', applied_date: '2026-11-29', notes: 'Keep notes',
     job_posting_url: 'https://example.com/job', application_portal_url: 'https://example.com/portal',
     email_links: [{ label: 'Invitation', url: 'https://example.com/email/1' }, { label: 'Recruiter', url: 'https://example.com/email/2' }] };
@@ -83,6 +108,7 @@ async function setup() {
     },
   });
   const run = code => vm.runInContext(code, context);
+  run(fs.readFileSync('static/spreadsheet.js', 'utf8'));
   run(fs.readFileSync('static/script.js', 'utf8'));
   run(fs.readFileSync('static/management.js', 'utf8'));
   await new Promise(resolve => setImmediate(resolve));
@@ -116,6 +142,8 @@ async function main() {
   assert.deepEqual(JSON.parse(afterSave[0].body), { position: 'Backend Intern', status: 'Interview' });
   assert.equal(ui.elements.get('application-dialog').open, false);
   assert.match(ui.elements.get('success-notification').textContent, /updated/);
+  assert.equal(ui.document.activeElement.textContent, 'Edit');
+  assert.equal(Number(ui.document.activeElement.dataset.applicationId), 7);
 
   await ui.run('openEditDialog(7, addButton)');
   ui.elements.get('position').value = 'Preserve unsaved input';
