@@ -102,12 +102,12 @@ function newYorkCalendarDate(now) {
   return part("year") + "-" + part("month") + "-" + part("day");
 }
 
-function upcomingInterviews(interviews, now = new Date()) {
+function upcomingInterviews(interviews, now = new Date(), limit = 5) {
   const today = newYorkCalendarDate(now);
   return interviews.filter(interview => interview.date_only
     ? interview.interview_date >= today
     : Number.isFinite(Date.parse(interview.scheduled_at)) && Date.parse(interview.scheduled_at) >= now.getTime()
-  ).sort((first, second) => Date.parse(first.scheduled_at) - Date.parse(second.scheduled_at) || first.id - second.id).slice(0, 5);
+  ).sort((first, second) => Date.parse(first.scheduled_at) - Date.parse(second.scheduled_at) || first.id - second.id).slice(0, limit);
 }
 
 function interviewScheduleLabel(interview) {
@@ -123,15 +123,26 @@ async function loadUpcomingInterviews() {
   const panel = document.getElementById("upcoming-panel");
   const message = document.getElementById("upcoming-message");
   const list = document.getElementById("upcoming-list");
+  const count = document.getElementById("upcoming-count");
+  const nearest = document.getElementById("upcoming-nearest");
   panel.setAttribute("aria-busy", "true");
   message.textContent = "Loading upcoming interviews…";
+  count.textContent = "Loading…";
+  nearest.textContent = "Loading upcoming interviews…";
   message.hidden = false;
   list.hidden = true;
   try {
     const result = await managementRequest("/interviews");
     if (requestNumber !== upcomingRequest) return;
     if (!Array.isArray(result.interviews)) throw new Error("Unexpected interview response.");
-    const interviews = upcomingInterviews(result.interviews);
+    // The existing global API returns all schedules. Count eligible records before
+    // taking five; never treat the displayed slice as the total scheduled count.
+    const upcoming = upcomingInterviews(result.interviews, new Date(), Infinity);
+    const interviews = upcoming.slice(0, 5);
+    count.textContent = upcoming.length + " upcoming";
+    nearest.textContent = interviews.length
+      ? interviews[0].company_name + " · " + interviewScheduleLabel(interviews[0])
+      : "No upcoming interviews";
     list.replaceChildren();
     for (const interview of interviews) {
       const item = document.createElement("li");
@@ -146,10 +157,14 @@ async function loadUpcomingInterviews() {
       list.append(item);
     }
     list.hidden = !interviews.length;
-    message.textContent = interviews.length ? "Upcoming interviews updated." : "No upcoming interviews. Add a schedule using an application’s Interviews button.";
-    message.hidden = Boolean(interviews.length);
+    message.textContent = interviews.length ? "Showing the next " + interviews.length + " upcoming interviews · All applications, independent of filters." : "No upcoming interviews. Add a schedule using an application’s Interviews button.";
+    message.hidden = false;
   } catch (error) {
-    if (requestNumber === upcomingRequest) message.textContent = "Couldn’t load upcoming interviews. Refresh to try again.";
+    if (requestNumber === upcomingRequest) {
+      message.textContent = "Couldn’t load upcoming interviews. Refresh to try again.";
+      nearest.textContent = message.textContent;
+      count.textContent = "Unavailable";
+    }
   } finally {
     if (requestNumber === upcomingRequest) panel.setAttribute("aria-busy", "false");
   }
@@ -267,6 +282,11 @@ function localScheduleFields(scheduled) {
 
 function showInterviewForm(interview = null) {
   if (interviewBusy || interviewLoading) return;
+  if (!interviewForm.hidden && originalInterviewFields &&
+      JSON.stringify(interviewFormFields()) !== JSON.stringify(originalInterviewFields)) {
+    showInterviewError(new Error("Save or cancel the current interview edit before opening another."));
+    return;
+  }
   selectedInterview = interview;
   interviewForm.reset();
   interviewError.hidden = true;

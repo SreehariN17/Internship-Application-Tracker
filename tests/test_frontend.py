@@ -217,3 +217,26 @@ class FrontendTests(unittest.TestCase):
         html = self.client.get('/').get_data(as_text=True)
         self.assertIn('https://app.joinhandshake.com/auth?auth=590', html)
         self.assertIn('https://careers.rutgers.edu/career-fairs', html)
+
+    def test_release_accessibility_and_compact_breakdown(self):
+        html = self.client.get('/').get_data(as_text=True)
+        self.assertIn('class="skip-link" href="#applications-heading"', html)
+        self.assertIn('<h2 id="applications-heading" tabindex="-1">', html)
+        self.assertIn('<details class="breakdown-card">', html)
+        self.assertIn('<summary>Application status breakdown</summary>', html)
+        self.assertNotIn('Fictional demonstration', html)
+        response = self.client.get('/static/style.css')
+        self.addCleanup(response.close)
+        self.assertIn('prefers-reduced-motion', response.get_data(as_text=True))
+
+    def test_upcoming_interviews_native_disclosure(self):
+        parser = self.parse_dashboard()
+        tag, attributes = parser.elements['upcoming-panel']
+        self.assertEqual(tag, 'details')
+        self.assertNotIn('open', attributes)
+        self.assertEqual(attributes['aria-labelledby'], 'upcoming-heading')
+        html = self.client.get('/').get_data(as_text=True)
+        self.assertIn('<summary class="upcoming-summary">', html)
+        for name in ('upcoming-heading', 'upcoming-count', 'upcoming-nearest', 'upcoming-list'):
+            self.assertIn(name, parser.elements)
+        self.assertIn('class="upcoming-chevron" aria-hidden="true"', html)

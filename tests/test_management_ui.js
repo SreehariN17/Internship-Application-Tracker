@@ -56,6 +56,9 @@ async function main() {
   ui.elements.get('interview-date').value = '2099-01-01';
   ui.elements.get('interview-time').value = '';
   ui.elements.get('interview-type').value = 'Custom Technical';
+  ui.run('showInterviewForm()');
+  assert.equal(ui.elements.get('interview-type').value, 'Custom Technical');
+  assert.match(ui.elements.get('interview-error').textContent, /Save or cancel/);
   const beforeCreate = ui.calls.length;
   await ui.run('saveInterview({preventDefault(){}})');
   assert.ok(ui.calls.slice(beforeCreate).some(call=>call.url.startsWith('/insights?')));
@@ -196,6 +199,69 @@ async function main() {
   assert.equal(schedule.run('upcomingInterviews(' + JSON.stringify([metadata({id: 99, interview_date: '2026-11-30'})])
     + ', new Date("2026-12-01T02:00:00Z")).length'), 1);
   assert.match(schedule.run('interviewScheduleLabel(' + JSON.stringify(rows.find(row => row.id === 2)) + ')'), /All day/);
+  await testUpcomingDisclosure();
   console.log('Management JavaScript checks passed: deletion, ownership-facing errors, interview forms, refreshes, filters, and upcoming dates (DOM stand-in).');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
+
+async function testUpcomingDisclosure() {
+  const ui = await setup();
+  const panel = ui.elements.get('upcoming-panel');
+  assert.equal(panel.open, false);
+  assert.equal(ui.elements.get('upcoming-count').textContent, '0 upcoming');
+  assert.equal(ui.elements.get('upcoming-nearest').textContent, 'No upcoming interviews');
+  const rows = Array.from({length:7}, (_, index) => metadata({id:index+1,
+    company_name:'Fictional Company ' + (index+1), position:'Backend Intern', type:'Technical',
+    interview_date:'2099-01-0' + (index+1) + (index ? 'T15:00:00Z' : '')}));
+  ui.setFailure(async url => {
+    assert.equal(url, '/interviews');
+    return json({interviews: [...rows].reverse()});
+  });
+  let before = ui.calls.length;
+  await ui.run('loadUpcomingInterviews()');
+  assert.equal(ui.calls.length, before+1); // Reuse a single global schedule read.
+  assert.equal(panel.open, false);
+  assert.equal(ui.elements.get('upcoming-count').textContent, '7 upcoming');
+  assert.equal(ui.elements.get('upcoming-list').children.length, 5);
+  assert.deepEqual(ui.elements.get('upcoming-list').children.map(row => row.children[0].children[0].textContent),
+    rows.slice(0,5).map(row => row.company_name + ' — Backend Intern'));
+  assert.equal(ui.elements.get('upcoming-nearest').textContent,
+    'Fictional Company 1 · 2099-01-01 · All day (America/New_York)');
+  assert.match(ui.elements.get('upcoming-list').children[0].children[0].children[1].textContent,/Technical/);
+  assert.match(ui.elements.get('upcoming-message').textContent,/next 5/);
+  // Native details supplies keyboard/click toggling. Model its open property here;
+  // actual native activation/focus is part of the manual browser checklist.
+  panel.open = true;
+  before = ui.calls.length;
+  assert.equal(panel.open, true);
+  assert.equal(ui.calls.length,before); // Expansion itself requires no API call.
+  await ui.run('loadUpcomingInterviews()');
+  assert.equal(panel.open,true);
+  panel.open = false;
+  await ui.run('loadUpcomingInterviews()');
+  assert.equal(panel.open,false);
+  ui.setFailure(async()=>json({interviews:[rows[1]]}));
+  await ui.run('loadUpcomingInterviews()');
+  assert.equal(ui.elements.get('upcoming-nearest').textContent,
+    rows[1].company_name + ' · ' + ui.run('interviewScheduleLabel('+JSON.stringify(rows[1])+')'));
+  panel.open = true;
+  ui.setFailure(async()=>json({interviews:[]}));
+  await ui.run('loadUpcomingInterviews()');
+  assert.equal(panel.open,true);
+  assert.equal(ui.elements.get('upcoming-count').textContent,'0 upcoming');
+  assert.equal(ui.elements.get('upcoming-nearest').textContent,'No upcoming interviews');
+  assert.equal(ui.elements.get('upcoming-list').hidden,true);
+  ui.setFailure(async()=>{throw new Error('offline');});
+  await ui.run('loadUpcomingInterviews()');
+  assert.equal(panel.open,true);
+  assert.equal(ui.elements.get('upcoming-count').textContent,'Unavailable');
+  assert.match(ui.elements.get('upcoming-nearest').textContent,/Couldn’t load/);
+  let finishOld;
+  ui.setFailure(async()=>new Promise(resolve=>{finishOld=resolve;}));
+  const pending=ui.run('loadUpcomingInterviews()');
+  ui.setFailure(async()=>json({interviews:[rows[1]]}));
+  await ui.run('loadUpcomingInterviews()');
+  finishOld(json({interviews:rows})); await pending;
+  assert.equal(ui.elements.get('upcoming-count').textContent,'1 upcoming');
+  assert.match(ui.elements.get('upcoming-nearest').textContent,/Company 2/);
+}

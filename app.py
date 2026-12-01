@@ -7,7 +7,7 @@ import sqlite3
 
 import click
 from flask import Flask, Response, jsonify, render_template, request
-from werkzeug.exceptions import BadRequest, UnsupportedMediaType
+from werkzeug.exceptions import BadRequest, UnsupportedMediaType, RequestEntityTooLarge
 
 from career_insights import calculate_insights
 from database import connect_db, init_db, migrate_resources, migrate_statuses
@@ -181,19 +181,34 @@ def csv_response(applications, filename):
 def create_app(test_config=None):
     """Create an app; tests can override the database path."""
     app = Flask(__name__, instance_relative_config=True)
+    app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024 + 8192
     app.config["DATABASE"] = str(Path(app.instance_path) / "tracker.db")
     if test_config is not None:
         app.config.update(test_config)
 
+    @app.before_request
+    def limit_streamed_body():
+        # Lengthless WSGI streams can stop at the cap without raising. Reject
+        # there before accepting a valid JSON prefix followed by oversized data.
+        limit = request.max_content_length
+        if (request.content_length is None and limit is not None and
+                request.environ.get("wsgi.input_terminated")):
+            if len(request.get_data(cache=True)) >= limit:
+                raise RequestEntityTooLarge()
+
     @app.get("/")
     def dashboard():
-        """Serve the read-only application dashboard."""
+        """Serve the application management dashboard."""
         return render_template("index.html")
 
     @app.get("/health")
     def health():
         """Report that the API is running (does not check database readiness)."""
         return jsonify(status="ok"), 200
+
+    @app.errorhandler(RequestEntityTooLarge)
+    def request_too_large(error):
+        return jsonify(error="Request too large. Spreadsheet source text is limited to 2 MB."), 413
 
     @app.errorhandler(sqlite3.Error)
     def database_error(error):

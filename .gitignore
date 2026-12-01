@@ -8,3 +8,23 @@ instance/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Personal exports, backups, alternate SQLite extensions, and local secrets.
+exports/
+backups/
+*.csv
+*.tsv
+*.bak
+*.backup
+*.db.*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+.env.*
+!.env.example
+*.pem
+*.key
+.pytest_cache/
+.coverage
+htmlcov/
