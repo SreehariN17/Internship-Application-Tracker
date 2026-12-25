@@ -368,3 +368,17 @@ interviewDialog.addEventListener("close", () => {
 });
 
 loadUpcomingInterviews();
+
+// Reset uses the same confirmation and CSRF-protected request path as deletions.
+const resetDemoButton = document.querySelector("#reset-demo");
+if (resetDemoButton) resetDemoButton.addEventListener("click", async () => {
+  if (!await finishInlineEditing()) return;
+  openConfirmation({
+    title: "Reset your demo?",
+    description: "This replaces only this browser session's applications, interviews, and resources with fictional sample data. Your demo edits will be lost.",
+    button: "Reset Demo",
+    success: "Your sample data has been restored.",
+    remove: () => managementRequest("/demo/reset", {method: "POST"}),
+    refresh: async () => window.location.reload(),
+  }, resetDemoButton);
+});

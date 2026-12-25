@@ -63,7 +63,7 @@ function statistics(counts = {}) {
   return { total_applications: Object.values(by_status).reduce((sum, value) => sum + value, 0), by_status };
 }
 
-async function setup() {
+async function setup({publicDemo = false} = {}) {
   const elements = new Map();
   const document = {
     body: new Element('body'),
@@ -71,6 +71,8 @@ async function setup() {
     getElementById(id) { if (!elements.has(id)) { const element = new Element(); element.ownerDocument = this; elements.set(id, element); } return elements.get(id); },
     createElement(tag) { const element = new Element(tag); element.ownerDocument = this; return element; },
     querySelector(selector) {
+      if (publicDemo && selector === '#reset-demo') return this.getElementById('reset-demo');
+      if (publicDemo && selector === 'meta[name="hosted-csrf-token"]') return {content:'fictional-public-csrf'};
       const match = selector.match(/^\.edit-application\[data-application-id="(\d+)"\]$/);
       return match ? this.getElementById('applications-body').querySelectorAll('.edit-application')
         .find(button => Number(button.dataset.applicationId) === Number(match[1])) ?? null : null;
@@ -100,6 +102,7 @@ async function setup() {
   const calls = [];
   const storage = new Map();
   const context = vm.createContext({ document, Date, Error, TypeError, URL, URLSearchParams, Intl, Blob, TextDecoder,
+    window: {location: {reloadCount:0, reload() {this.reloadCount += 1;}}},
     localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)},
     FormData: class {
       get(name) {

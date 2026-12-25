@@ -200,6 +200,7 @@ async function main() {
     + ', new Date("2026-12-01T02:00:00Z")).length'), 1);
   assert.match(schedule.run('interviewScheduleLabel(' + JSON.stringify(rows.find(row => row.id === 2)) + ')'), /All day/);
   await testUpcomingDisclosure();
+  await testPublicReset();
   console.log('Management JavaScript checks passed: deletion, ownership-facing errors, interview forms, refreshes, filters, and upcoming dates (DOM stand-in).');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
@@ -264,4 +265,33 @@ async function testUpcomingDisclosure() {
   finishOld(json({interviews:rows})); await pending;
   assert.equal(ui.elements.get('upcoming-count').textContent,'1 upcoming');
   assert.match(ui.elements.get('upcoming-nearest').textContent,/Company 2/);
+}
+
+async function testPublicReset() {
+  const ui = await setup({publicDemo:true});
+  const reset=ui.elements.get('reset-demo');
+  assert.ok(reset);
+  let before=ui.calls.length;
+  await reset.listeners.click();
+  assert.equal(ui.elements.get('confirmation-dialog').open,true);
+  assert.match(ui.elements.get('confirmation-description').textContent,/only this browser session/);
+  assert.equal(ui.calls.length,before);
+  ui.elements.get('confirmation-cancel').listeners.click();
+  assert.equal(ui.elements.get('confirmation-dialog').open,false);
+  assert.equal(ui.calls.length,before);
+  await reset.listeners.click();
+  ui.setFailure(async (url,options)=>{
+    assert.equal(url,'/demo/reset'); assert.equal(options.method,'POST');
+    return json({message:'Your demo has been reset.'});
+  });
+  await ui.run('confirmDeletion()');
+  assert.equal(ui.calls.at(-1).headers['X-CSRF-Token'],'fictional-public-csrf');
+  assert.equal(ui.run('window.location.reloadCount'),1);
+  assert.equal(ui.elements.get('confirmation-dialog').open,false);
+  await reset.listeners.click();
+  ui.setFailure(async()=>({ok:false,status:429,json:async()=>({error:'Demo reset limit reached.'})}));
+  await ui.run('confirmDeletion()');
+  assert.equal(ui.run('window.location.reloadCount'),1);
+  assert.equal(ui.elements.get('confirmation-dialog').open,true);
+  assert.match(ui.elements.get('confirmation-error').textContent,/reset limit/);
 }
