@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 
 import click
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, current_app, g
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType, RequestEntityTooLarge
 
 from career_insights import calculate_insights
@@ -24,6 +24,11 @@ APPLICATION_SELECT = (
     "FROM applications AS a "
     "JOIN companies AS c ON c.id = a.company_id"
 )
+
+
+def get_database_path():
+    """Hosted visitors use a request-local path; local apps keep their configured DB."""
+    return getattr(g, "database_path", current_app.config["DATABASE"])
 
 
 def application_json(row, email_links=None):
@@ -231,7 +236,7 @@ def create_app(test_config=None):
             placeholders = ", ".join("?" for _ in parameters)
             query += f" WHERE a.status IN ({placeholders})"
         query += " ORDER BY a.applied_date DESC, a.id DESC"
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             rows = connection.execute(query, parameters).fetchall()
             applications = application_results(connection, rows)
         return jsonify(applications=applications)
@@ -247,7 +252,7 @@ def create_app(test_config=None):
                 raise ValueError("local_date must be between years 0002 and 9998.")
         except (ValueError, ZoneInfoNotFoundError):
             return jsonify(error="Use a valid local_date (YYYY-MM-DD) and IANA time_zone."), 400
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             result = calculate_insights(connection, reference, zone, STATUSES,
                                         LEGACY_STATUSES, interview_json)
         return jsonify(result)
@@ -255,7 +260,7 @@ def create_app(test_config=None):
     @app.get("/statistics")
     def statistics():
         """Return application totals, including a count for every API status."""
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             rows = connection.execute(
                 "SELECT status, COUNT(*) AS count FROM applications GROUP BY status"
             ).fetchall()
@@ -271,7 +276,7 @@ def create_app(test_config=None):
 
     @app.get("/applications/<int:application_id>")
     def get_application(application_id):
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             row = connection.execute(APPLICATION_SELECT + " WHERE a.id = ?", (application_id,)).fetchone()
             if row is None:
                 return jsonify(error="Application not found."), 404
@@ -284,7 +289,7 @@ def create_app(test_config=None):
             data = validated_body()
         except ValueError as error:
             return jsonify(error=str(error)), 400
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             # Acquire the write lock before company lookup to prevent duplicate creation.
             connection.execute("BEGIN IMMEDIATE")
             application_id = insert_application(connection, data)
@@ -296,7 +301,7 @@ def create_app(test_config=None):
     def preview_import():
         try:
             data = spreadsheet_json({"text", "format", "mapping", "local_date"})
-            with connect_db(app.config["DATABASE"]) as connection:
+            with connect_db(get_database_path()) as connection:
                 preview = spreadsheet_preview(connection, data)
         except ValueError as error:
             return jsonify(error=str(error)), 400
@@ -313,7 +318,7 @@ def create_app(test_config=None):
                 raise ValueError("selected_rows must contain 1–1,000 distinct spreadsheet row numbers.")
             if type(include_duplicates) is not bool:
                 raise ValueError("include_duplicates must be true or false.")
-            with connect_db(app.config["DATABASE"]) as connection:
+            with connect_db(get_database_path()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 preview = spreadsheet_preview(connection, data)  # Never trust a client's old preview.
                 by_number = {row["row"]: row for row in preview["rows"]}
@@ -345,7 +350,7 @@ def create_app(test_config=None):
             if ids is not None and (not isinstance(ids, list) or len(ids) > 10000 or
                                     any(type(number) is not int for number in ids) or len(set(ids)) != len(ids)):
                 raise ValueError("application_ids must be up to 10,000 distinct integer IDs in export order.")
-            with connect_db(app.config["DATABASE"]) as connection:
+            with connect_db(get_database_path()) as connection:
                 rows = [application_json(row) for row in connection.execute(
                     APPLICATION_SELECT + " ORDER BY a.applied_date DESC, a.id DESC"
                 ).fetchall()]
@@ -377,7 +382,7 @@ def create_app(test_config=None):
             data = validated_body(partial=True)
         except ValueError as error:
             return jsonify(error=str(error)), 400
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             connection.execute("BEGIN IMMEDIATE")
             if connection.execute("SELECT id FROM applications WHERE id = ?", (application_id,)).fetchone() is None:
                 return jsonify(error="Application not found."), 404
@@ -399,7 +404,7 @@ def create_app(test_config=None):
 
     @app.delete("/applications/<int:application_id>")
     def delete_application(application_id):
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             connection.execute("BEGIN IMMEDIATE")
             if connection.execute("SELECT id FROM applications WHERE id = ?", (application_id,)).fetchone() is None:
                 return jsonify(error="Application not found."), 404
@@ -443,7 +448,7 @@ def create_app(test_config=None):
         except ValueError as error:
             return jsonify(error=str(error)), 400
 
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             connection.execute("BEGIN IMMEDIATE")
 
             application = connection.execute(
@@ -472,7 +477,7 @@ def create_app(test_config=None):
     
     @app.get("/applications/<int:application_id>/interviews")
     def list_interviews(application_id):
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             application = connection.execute(
                 "SELECT id FROM applications WHERE id = ?",
                 (application_id,)
@@ -495,7 +500,7 @@ def create_app(test_config=None):
     @app.get("/interviews")
     def all_interviews():
         """One joined read for the global schedule, independent of list filters."""
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             rows = connection.execute(
                 "SELECT i.id, i.application_id, i.interview_date, i.type, "
                 "c.name AS company_name, a.position FROM interviews AS i "
@@ -510,7 +515,7 @@ def create_app(test_config=None):
             data = validated_interview_body(partial=True)
         except ValueError as error:
             return jsonify(error=str(error)), 400
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT id FROM interviews WHERE id = ? AND application_id = ?",
@@ -531,7 +536,7 @@ def create_app(test_config=None):
 
     @app.delete("/applications/<int:application_id>/interviews/<int:interview_id>")
     def delete_interview(application_id, interview_id):
-        with connect_db(app.config["DATABASE"]) as connection:
+        with connect_db(get_database_path()) as connection:
             cursor = connection.execute(
                 "DELETE FROM interviews WHERE id = ? AND application_id = ?",
                 (interview_id, application_id),
@@ -540,6 +545,13 @@ def create_app(test_config=None):
                 return jsonify(error="Interview not found for this application."), 404
         return "", 204
 
+
+    if app.config.get("PUBLIC_DEMO"):
+        @app.post("/demo/reset")
+        def reset_demo():
+            # The hosted request hook selects the visitor and enforces CSRF.
+            app.extensions["demo_sessions"].reset(g.demo_visitor)
+            return jsonify(message="Your demo has been reset to fictional sample data.")
 
     return app
 

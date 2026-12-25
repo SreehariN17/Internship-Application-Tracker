@@ -3,15 +3,17 @@ services:
     name: scarlettrack-demo
     runtime: python
     plan: free
-    branch: feature/hosted-demo
+    branch: main
     autoDeployTrigger: 'off'
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn --workers 1 --bind 0.0.0.0:$PORT hosted_demo:app
     healthCheckPath: /health
     envVars:
-      - key: HOSTED_DEMO_USERNAME
-        sync: false
-      - key: HOSTED_DEMO_PASSWORD
-        sync: false
-      - key: HOSTED_DEMO_SEED
-        value: 'false'
+      - key: HOSTED_DEMO_MODE
+        value: public
+      - key: DEMO_COOKIE_SECURE
+        value: 'true'
+      - key: DEMO_SESSION_TTL_SECONDS
+        value: '1800'
+      - key: DEMO_MAX_SESSIONS
+        value: '40'

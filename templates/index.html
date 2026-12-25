@@ -25,7 +25,9 @@
   </header>
 
   <main class="dashboard">
-    {% if config.get('HOSTED_DEMO') %}
+    {% if config.get('PUBLIC_DEMO') %}
+    <p class="demo-banner" role="status"><strong>Interactive Demo</strong> — Explore ScarletTrack using sample data. Changes are temporary. Please do not enter personal information. <button id="reset-demo" class="button button-secondary" type="button" aria-haspopup="dialog" aria-controls="confirmation-dialog">Reset Demo</button></p>
+    {% elif config.get('HOSTED_DEMO') %}
     <p class="demo-banner" role="status"><strong>Temporary hosted demonstration</strong> · Changes may be lost. Do not enter sensitive information. Authorized visitors share this database.</p>
     {% endif %}
     {% if config.get('DEMO_MODE') %}
