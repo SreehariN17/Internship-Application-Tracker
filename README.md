@@ -1,125 +1,130 @@
-# ScarletTrack
+# ScarletTrack - Internship Application Tracker
 
-ScarletTrack is an internship application tracker I built with two teammates
-through the **Rutgers Blueprint Fellowship Backend Track**. We wanted to practice
-backend development on a problem we were dealing with ourselves: keeping track
-of applications, interviews, job postings, and important emails across several
-spreadsheets and browser tabs.
+ScarletTrack is a full-stack internship application tracker that we developed as a team of three during the Fall 2026 Rutgers Blueprint Fellowship.
 
-The project uses Python, Flask, SQLite, HTML, CSS, and vanilla JavaScript.
-Gunicorn serves the hosted demo. There is no frontend framework or build step.
+As college students applying to internships ourselves, we realized how difficult it can be to keep track of applications, interviews, job postings, and important emails. Although spreadsheets are a convenient way to organize applications, they require a lot of manual work. Our goal was to build an application that maintained the simplicity of a spreadsheet while automating some of the work involved in the internship application process.
 
-## What it does
+**[Live Demo](https://scarlettrack.onrender.com)**
 
-- Add and edit applications with six statuses: Applied, Assessment, Interview,
-  Offer, Rejected, and Withdrawn.
-- Edit directly in the table, use keyboard shortcuts and Quick Add, search by
-  company or position, filter by status, and sort columns.
-- Save job postings, application portals, and labeled email web links.
-- Schedule, edit, and delete interviews, with a compact upcoming-interviews view.
-- Import CSV files or paste spreadsheet cells, preview mappings and duplicates,
-  and export the current view or all applications.
-- Show application statistics, weekly goals and activity, and rule-based
-  follow-up, assessment, and interview-preparation suggestions.
+The live demo comes preloaded with sample applications so users can explore the features without creating an account. Each visitor has their own temporary dataset, and changes made by one visitor do not affect others. The website may take a moment to load initially due to Render's free hosting plan.
 
-Spreadsheets can support similar workflows with formulas and scripts. Our goal
-was to put them together in an application with consistent validation and linked
-records, while learning REST APIs, SQL JOINs, transactions, and Git collaboration.
+## Features
 
-## How it is organized
+All applications and interview records shown in the screenshots below are sample data used to demonstrate the project.
 
-Flask routes live in `app.py`. `database.py` handles connections and migrations,
-and `schema.sql` defines companies, applications, interviews, and email links.
-One company has many applications; each application can have interviews and
-resource links. Foreign keys protect those relationships.
+### 1. Bulk Import
 
-The browser uses Fetch to call the API. Small JavaScript files handle application
-editing, spreadsheet controls, interviews, imports, and insights. Public demo
-requests select a visitor's database through Flask's request context rather than
-changing shared application configuration.
+One of our main goals was to make it easy for users to transition from their existing spreadsheets to ScarletTrack. Users can upload a CSV file or directly copy and paste their spreadsheet data. Before importing, the application maps columns, validates entries, identifies potential duplicates, and allows users to preview their data.
 
-More detail: [API and insight rules](docs/api.md),
-[database upgrades](docs/database.md), and [Render setup](docs/deployment.md).
+The example below shows 15 sample applications being imported at once.
 
-## Run locally
+![Bulk Import](docs/screenshots/Bulk-Import-Screenshot1.png)
 
-Use Python 3.11+ with IANA timezone data available on your system.
+### 2. Quick Add
 
-```sh
+When applying to multiple internships in one sitting, filling out an entire form for every application can become time-consuming. Quick Add allows users to enter just the company and position, automatically setting the status to Applied and the application date to the current date. Users can fill in additional details later.
+
+![Quick Add](docs/screenshots/quick-add-screenshot.png)
+
+### 3. Application Statistics
+
+Rather than manually counting applications in a spreadsheet, users can view their total applications, assessments, interviews, and offers directly from the dashboard. We also included a status breakdown to help users visualize how their applications are distributed across different stages.
+
+![Application Statistics](docs/screenshots/Application-Stats-Screenshot2.png)
+
+### 4. Editing Applications
+
+We wanted to maintain the convenience of editing a traditional spreadsheet. Users can click on individual cells to update application details directly within the table. Whenever an application status changes, the statistics automatically update to reflect the change.
+
+![Editing Applications](docs/screenshots/Edit-Apps-Screenshot3.png)
+
+### 5. Search, Filter, and Sort
+
+As the number of applications increases, finding a specific application becomes more difficult. Users can search by company or position, filter applications by status, and sort their applications to find the information they need.
+
+The example below shows applications filtered by the Interview status.
+
+![Filtering Applications](docs/screenshots/Filtering-Apps-Screenshot4.png)
+
+### 6. Interview Tracking
+
+Users can schedule interviews directly from their applications by entering the interview type, date, and time. Upcoming interviews are displayed in a separate section of the dashboard, allowing users to keep track of their interviews alongside their applications.
+
+![Upcoming Interviews](docs/screenshots/track-interviews-screenshot5.png)
+
+### 7. CSV Export
+
+We wanted users to have the flexibility to access their application data outside of ScarletTrack. Users can export either their entire application table or their currently filtered view as a CSV file, which can be opened in Excel or Google Sheets.
+
+![CSV Export](docs/screenshots/export-csv-screenshot6.png)
+
+### 8. Career Insights
+
+Beyond organizing applications, we wanted ScarletTrack to help users stay consistent throughout their internship search. Users can set weekly application goals, track their application activity over time, and view suggestions for applications that may require attention.
+
+These suggestions are generated using rule-based logic that considers application statuses, dates, and upcoming interviews.
+
+![Career Insights](docs/screenshots/career-insights-screenshot7.png)
+
+## How We Built It
+
+We used HTML, CSS, and JavaScript to build an interactive frontend that communicates with our backend through HTTP requests.
+
+The backend was developed using Python and Flask, where we implemented REST APIs to handle application management, interview scheduling, spreadsheet imports, and statistics.
+
+We used SQLite to store application data in a relational database, with primary and foreign keys maintaining relationships between companies, applications, and interviews. SQL aggregation was used to calculate application statistics and track application activity.
+
+We collaborated through GitHub by developing features on separate branches and integrating our work through pull requests. We also used automated Python and JavaScript tests alongside manual testing to ensure that individual features worked correctly together.
+
+The public demo is hosted on Render using Gunicorn, with independent temporary databases for each visitor.
+
+## Technologies Used
+
+- **Frontend:** HTML, CSS, JavaScript
+- **Backend:** Python, Flask
+- **Database:** SQLite, SQL
+- **Version Control:** Git, GitHub
+- **Deployment:** Render, Gunicorn
+
+## Running the Project Locally
+
+Clone the repository:
+
+```bash
+git clone https://github.com/SreehariN17/Internship-Application-Tracker.git
+cd Internship-Application-Tracker
+```
+
+Create and activate a virtual environment:
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
+```
+
+Install the dependencies:
+
+```bash
 pip install -r requirements.txt
+```
+
+Initialize the database and run the application:
+
+```bash
 python -m flask --app app init-db
-python -m flask --app app run --host 127.0.0.1 --port 5000
+python -m flask --app app run
 ```
 
-On Windows, use `py -3 -m venv .venv`, then
-`.venv\Scripts\activate.bat` in Command Prompt or
-`.\.venv\Scripts\Activate.ps1` in PowerShell.
+Open `http://127.0.0.1:5000` in your browser.
 
-Open `http://127.0.0.1:5000/`. Local records stay in `instance/tracker.db`.
-Local mode has no login, so keep it on your own machine. Initialization creates
-missing tables without deleting records; for an older database, back up and use
-the [migration instructions](docs/database.md).
+## Contributors
 
-## Try sample data
+- Sreehari Nair
+- Samit Anand
+- Vidush Chandrasekar
 
-For a disposable local demo:
+We developed this project as part of the Backend Software Engineering track of the Rutgers Blueprint Fellowship from September to December 2026. At the end of the fellowship, we presented ScarletTrack to an audience of 35 students, explaining our development process, discussing our technical decisions, and demonstrating the application's functionality.
 
-```sh
-python demo.py
-```
+## License
 
-Open `http://127.0.0.1:5001/`. This uses a separate temporary database with
-fictional applications and interviews. Use `--port 5002` if 5001 is occupied.
-It never opens your personal database, and its changes disappear when it exits.
-
-For the public portfolio mode on macOS, Linux, or WSL:
-
-```sh
-HOSTED_DEMO_MODE=public DEMO_COOKIE_SECURE=false gunicorn --workers 1 --bind 127.0.0.1:5010 hosted_demo:app
-```
-
-Open `http://127.0.0.1:5010/`. No login is needed. Each browser session starts with
-its own fictional sample data. **Reset Demo** restores only that session's data.
-Separate browser profiles/private windows let you check isolation. Tabs sharing
-the same cookie share a dataset; clearing cookies starts a new one.
-
-Changes are temporary. Please do not enter personal information. Sessions expire
-after inactivity or a server restart, and usage limits keep the free demo small.
-The weekly goal preference is stored separately in browser localStorage.
-
-[Render deployment instructions](docs/deployment.md) include exact settings,
-environment variables, session limits, and cold-start behavior. No deployment URL
-is listed here until the finished demo has been deployed and verified.
-
-## Tests
-
-With the virtual environment active:
-
-```sh
-python -m unittest discover -s tests -v
-node tests/test_dashboard_ui.js
-node tests/test_management_ui.js
-node tests/test_spreadsheet_ui.js
-node tests/test_transfer_ui.js
-node tests/test_insights_ui.js
-git diff --check
-```
-
-Python tests use temporary databases, including migration, rollback, public
-session isolation, reset, and cleanup checks. JavaScript tests use a DOM stand-in;
-they do not replace [manual browser checks](docs/manual-testing.md).
-
-## Team and next steps
-
-This was a three-person fellowship project. Working with two teammates gave me
-practice keeping application management, interview tracking, and statistics
-working together as the project grew.
-
-Future improvements include pagination for larger trackers, status history,
-better backup/restore tools, and more browser and accessibility testing. Any
-real shared-user version would also need a separate authentication and deployment
-design; the public portfolio demo is only for disposable sample data.
-
-[MIT License](LICENSE).
+This project is licensed under the MIT License.
